@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src chrome:; script-src chrome:; style-src chrome:; font-src chrome:; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Nym Browser</title>
+  <link rel="icon" href="chrome://branding/content/icon32.png">
+  <link rel="stylesheet" href="chrome://browser/content/mullvad-browser/aboutMullvadBrowser.css">
+  <script defer src="chrome://browser/content/mullvad-browser/aboutMullvadBrowser.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="chrome://branding/content/about-logo.svg" alt="">Nym Browser</div>
+    <button id="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.83c-1 .4-1 1.1-1 2M12 17h.01"/></svg>How it works</button>
+  </header>
+  <main>
+    <figure aria-hidden="true">
+      <svg class="world" viewBox="0 0 560 540">
+        <defs>
+          <radialGradient id="ocean" cx=".58" cy=".59" r=".61">
+            <stop stop-color="#06110f"/><stop offset=".68" stop-color="#082019"/><stop offset=".93" stop-color="#0c3c27"/><stop offset="1" stop-color="#207c51"/>
+          </radialGradient>
+          <radialGradient id="shadow" cx=".37" cy=".24" r=".75">
+            <stop offset=".2" stop-color="#03100e" stop-opacity="0"/><stop offset=".92" stop-color="#03100e" stop-opacity=".71"/><stop offset="1" stop-color="#03100e" stop-opacity=".4"/>
+          </radialGradient>
+          <g id="node">
+            <circle r="20" fill="#52ffa3" opacity=".09"/><circle r="12" fill="#53ff99" opacity=".2"/>
+            <circle r="7" fill="#092119" stroke="#78ffb4" stroke-width="1.5"/><circle r="3.7" fill="#bcffda"/>
+          </g>
+          <path id="route" d="M98 253 Q96 139 183 170 Q188 274 270 250 Q269 122 353 153 Q462 130 461 285"/>
+          <path id="shortcut" d="M98 253 Q277 14 461 285"/>
+        </defs>
+        <g fill="none" stroke="#2b6550">
+          <circle cx="280" cy="270" r="245" stroke-dasharray="2 7"/>
+          <circle cx="280" cy="270" r="217" opacity=".45"/>
+          <ellipse cx="280" cy="270" rx="275" ry="115" transform="rotate(-26 280 270)"/>
+          <ellipse cx="280" cy="270" rx="270" ry="100" transform="rotate(36 280 270)" stroke-dasharray="4 6"/>
+        </g>
+        <circle cx="280" cy="270" r="192" fill="url(#ocean)" stroke="#318b5a"/>
+        <g fill="none" stroke="#76e5a3" opacity=".13" stroke-width=".8">
+          <ellipse cx="280" cy="270" rx="90" ry="191"/>
+          <ellipse cx="280" cy="270" rx="162" ry="191"/>
+          <path d="M280 78v384M88 270q192 125 384 0M104 193q176 110 352 0M154 126q126 72 252 0M109 357q171 115 342 0"/>
+        </g>
+        <image width="560" height="540" href="chrome://browser/content/nym/earth.svg"/>
+        <circle cx="280" cy="270" r="191" fill="url(#shadow)"/>
+        <g fill="none" stroke="#7df9ac" stroke-width="2" class="lines">
+          <use class="mix" href="#route"/><use class="fast" href="#shortcut"/>
+        </g>
+        <g class="mix">
+          <use href="#node" x="183" y="170"/><use href="#node" x="270" y="250"/><use href="#node" x="353" y="153"/>
+        </g>
+        <use href="#node" x="98" y="253"/><use href="#node" x="461" y="285"/>
+        <g fill="#81ffb8">
+          <circle cx="427" cy="74" r="3"/><circle cx="65" cy="386" r="3"/><circle cx="411" cy="443" r="3"/>
+          <path d="M110 81v11m-5.5-5.5h11M503 347v11m-5.5-5.5h11M163 485v11m-5.5-5.5h11" stroke="#62c68e"/>
+        </g>
+      </svg>
+      <figcaption><span id="hops">5 hops</span><span id="path">Entry · 3 mix nodes · Exit</span></figcaption>
+    </figure>
+    <section>
+      <div role="status" id="status">Not connected</div>
+      <h1 id="title">Welcome to Nym</h1>
+      <p id="intro">Choose how your browser connects to the internet.</p>
+      <fieldset>
+        <legend>Connection mode</legend>
+        <label>
+          <input type="radio" name="mode" value="mixnet" checked>
+          <span class="mode-icon"><img src="chrome://browser/content/nym/anonymous.svg" alt=""></span>
+          <span><strong>Mixnet <small>5 hops</small></strong>Extra privacy with cover traffic</span>
+        </label>
+        <label>
+          <input type="radio" name="mode" value="fast">
+          <span class="mode-icon"><img src="chrome://browser/content/nym/fast.svg" alt=""></span>
+          <span><strong>Fast <small>2 hops</small></strong>WireGuard speed with NymVPN</span>
+        </label>
+      </fieldset>
+      <div id="details" hidden>
+        <div>Connection <b id="mode"></b></div>
+        <div id="location">Exit country <b id="country"></b></div>
+        <div>Protected traffic <b>This browser only</b></div>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <button id="connect" class="primary" disabled>Connect to Nym <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <button id="browse" class="primary" hidden>Start browsing <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <button id="disconnect" hidden>Disconnect</button>
+      <div class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span id="hint">Browsing stays blocked until you connect.</span></div>
+    </section>
+  </main>
+  <footer><span>Private browsing</span><span>Powered by the Nym network</span></footer>
+  <dialog aria-labelledby="guide">
+    <form method="dialog"><button aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
+    <h2 id="guide">How it works</h2>
+    <h3>Mixnet · 5 hops</h3>
+    <p>Traffic goes through an entry gateway, three mixing nodes and an exit. Cover traffic and randomized delays make patterns harder to trace. Pages can load more slowly.</p>
+    <h3>Fast · 2 hops</h3>
+    <p>Two WireGuard tunnels separate your address from the sites you visit. Fast uses Cloudflare DNS over HTTPS through the exit. Requires NymVPN, Linux user namespaces and TUN.</p>
+    <h3>Only inside Nym Browser</h3>
+    <p>Other apps keep their usual connection. Nym contacts its directory and gateways to get online, then checks the route with nym.com. Use HTTPS to protect what you send beyond the exit.</p>
+    <p>Disconnect before changing modes. Switching does not clear open tabs or cookies. Use New Identity for a fresh session.</p>
+  </dialog>
+</body>
+</html>

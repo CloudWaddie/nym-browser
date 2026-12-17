@@ -1,0 +1,27 @@
+{
+  "browser": {
+    "version": "16.0.4",
+    "series": "153.9.0esr-16.0-1-build2",
+    "tor-browser": "a2bc39eae8c51682d01c390fee3991c097e76e17",
+    "mullvad-browser": "9748ed6c4d6c9a8df756fbeb2a3628896618d848",
+    "tor-browser-build": "5127bbe64dd531145c1fdd8fa1d40b9e1ef2deca"
+  },
+  "downloads": {
+    "engine": {
+      "url": "https://github.com/mullvad/mullvad-browser/releases/download/16.0.4/mullvad-browser-linux-x86_64-16.0.4.tar.xz",
+      "sha256": "d84c0439872b2e7bc021be9a6e8d5e486337eb84c4adddbc39309393687764ac"
+    },
+    "mixnet": {
+      "url": "https://github.com/nymtech/nym/releases/download/nym-binaries-v2026.24-kyoto/nym-socks5-client",
+      "sha256": "564222b18ca16450649fa9d5eaa0c9c98652df10baa794ffdf021aea03011fed"
+    },
+    "vpn": {
+      "url": "https://github.com/nymtech/nym-vpn-client/releases/download/nym-vpn-v2026.18.0/nym-vpn-core-v2026.18.0_linux_x86_64.tar.gz",
+      "sha256": "9db4d0b20cf2c2ad81e9a7272006aae74d3994c0aa0b711f3010eaca6abcfc56"
+    },
+    "slirp": {
+      "url": "https://github.com/rootless-containers/slirp4netns/releases/download/v1.3.8/slirp4netns-x86_64",
+      "sha256": "ceb1be636223078d3f7bac59ac65dc316b4d8b04291ba2781553c52b8199309a"
+    }
+  }
+}

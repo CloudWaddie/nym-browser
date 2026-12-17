@@ -1,0 +1,32 @@
+:root {
+  --focus-outline-color: #5bf0a0 !important;
+  --toolbar-field-focus-border-color: #5bf0a0 !important;
+  --tab-selected-outline-color: transparent !important;
+}
+#navigator-toolbox {
+  background: #0e1111 !important;
+  color: #f6f8f7 !important;
+  --toolbar-bgcolor: #191d1d;
+  --toolbar-color: #e9eeee;
+  --tab-selected-bgcolor: #282f2d;
+  --tab-selected-textcolor: white;
+  --toolbar-field-background-color: #0d1010;
+  --toolbar-field-color: white;
+}
+#nav-bar, .tab-background[selected] {
+  background: #1b211f !important;
+}
+#nym-route {
+  list-style-image: url("chrome://branding/content/about-logo.svg");
+  margin-inline: 4px;
+  color: inherit;
+}
+#nym-route .toolbarbutton-text {
+  display: flex !important;
+  font-size: 12px;
+  font-weight: 600;
+  padding-inline: 1px 9px !important;
+}
+#nym-route[phase="connected"] {
+  color: #5bf0a0;
+}

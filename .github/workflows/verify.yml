@@ -1,0 +1,23 @@
+name: Verify Linux bundle
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install uv
+          .venv/bin/uv run build.py
+      - run: python3 -m unittest discover -s tests -v
+      - run: |
+          for file in browser/*.js browser/*.mjs; do node --check "$file"; done
+          sh -n nym-browser
