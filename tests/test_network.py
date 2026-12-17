@@ -44,6 +44,33 @@ class MixnetTests(unittest.TestCase):
             mixnet.pick_route(nodes, self.gateways), ("entry", "key.key@exit", "AU")
         )
 
+    def test_route_labels_follow_gateway_identity(self):
+        gateways = [
+            {
+                "identity_key": key,
+                "location": {"city": city, "two_letter_iso_country_code": "AU"},
+            }
+            for key, city in [("exit", "Perth"), ("entry", "Sydney")]
+        ]
+        self.assertEqual(
+            mixnet.gateway_info(gateways, "entry"),
+            {"id": "entry", "city": "Sydney", "country": "AU"},
+        )
+        self.assertIsNone(mixnet.gateway_info(gateways, "missing")["country"])
+
+    def test_fast_route_from_live_status_format(self):
+        status = "State: Connected wg to 192.0.2.2:123 [EntryKey] → 192.0.2.3:456 [ExitKey] via bridge 192.0.2.4:443\n"
+        self.assertEqual(
+            fast.tunnel_gateways(status.encode()),
+            {"entry": "EntryKey", "exit": "ExitKey"},
+        )
+        for invalid in (
+            "State: Disconnected",
+            status.replace("Connected", "Connecting"),
+            status.replace("wg", "mix"),
+        ):
+            self.assertIsNone(fast.tunnel_gateways(invalid.encode()))
+
     def test_no_single_gateway_fallback(self):
         with self.assertRaises(IndexError):
             mixnet.pick_route([node("only", exit=True)], self.gateways)

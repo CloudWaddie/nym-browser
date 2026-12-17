@@ -20,4 +20,5 @@ jobs:
       - run: python3 -m unittest discover -s tests -v
       - run: |
           for file in browser/*.js browser/*.mjs; do node --check "$file"; done
+          node --experimental-vm-modules --test tests/switch.test.mjs
           sh -n nym-browser

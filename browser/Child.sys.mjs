@@ -4,8 +4,8 @@ export class AboutMullvadBrowserChild extends JSWindowActorChild {
       this.sendAsyncMessage("Nym:Subscribe");
     } else if (event.isTrusted && event.button === 0) {
       const action = event.target.closest("button")?.id;
-      if (action === "connect") {
-        this.sendAsyncMessage("Nym:Connect", this.document.querySelector("input:checked").value);
+      if (action === "login" || action === "guest") {
+        this.sendAsyncMessage("Nym:Connect", action === "login" ? "fast" : "mixnet");
       } else if (action === "disconnect") {
         this.sendAsyncMessage("Nym:Disconnect");
       } else if (action === "browse") {

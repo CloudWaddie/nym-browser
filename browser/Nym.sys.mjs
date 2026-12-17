@@ -2,6 +2,14 @@ import { Subprocess } from "resource://gre/modules/Subprocess.sys.mjs";
 
 const blocked = "file:///dev/null";
 const proxy = "network.proxy.socks";
+const errors = {
+  tun: "Fast needs access to /dev/net/tun. You can still use Mixnet on this device.",
+  namespace: "Fast couldn’t create a private network. Check Linux user namespaces and TUN access.",
+  invalid: "NymVPN couldn’t log in. Check your 24-word access code.",
+  tunnel: "Fast couldn’t connect. Check your NymVPN subscription and try again.",
+  gateway: "No Mixnet route responded. Try again to choose new gateways.",
+  unavailable: "The route couldn’t be verified. Browsing is blocked.",
+};
 
 class NymConnection {
   #listeners = new Set();
@@ -51,14 +59,16 @@ class NymConnection {
   }
 
   async connect(mode, win) {
-    if (this.#session || !["mixnet", "fast"].includes(mode)) {
+    if (!["mixnet", "fast"].includes(mode) || (this.#session && this.#state.mode === mode)) {
       return;
     }
+    this.#session?.proc?.stdin.close();
     const session = {};
     this.#session = session;
-    this.#publish("connecting", { mode });
     try {
       this.#route(blocked);
+      this.#publish("connecting", { mode });
+      const origin = win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal;
       const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.path;
       const proc = await Subprocess.call({
         command: "/usr/bin/python3",
@@ -83,14 +93,15 @@ class NymConnection {
             return;
           }
           if (message.account && mode === "fast") {
-            if (win.closed || win.gBrowser.currentURI.spec !== "about:mullvad-browser") {
+            if (win.closed || !win.document.hasFocus() ||
+                win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal !== origin) {
               this.disconnect();
               return;
             }
             const phrase = { value: "" };
             const accepted = Services.prompt.promptPassword(
-              win, "Sign in to NymVPN",
-              "Enter your NymVPN recovery phrase. The local NymVPN client stores this account on this device.",
+              win, "Log in to NymVPN",
+              "Enter your 24-word access code. The NymVPN client saves this account on this device.",
               phrase, null, {}
             );
             if (session !== this.#session) {
@@ -100,11 +111,16 @@ class NymConnection {
               this.disconnect();
               return;
             }
-            await proc.stdin.write(phrase.value.trim().replace(/\s+/g, " ") + "\n");
+            const code = phrase.value.trim().replace(/\s+/g, " ");
             phrase.value = "";
+            if (!/^[a-z]+(?: [a-z]+){23}$/.test(code)) {
+              session.error = "invalid";
+              return;
+            }
+            await proc.stdin.write(code + "\n");
           } else if (/^file:\/\/\/tmp\/nym-[\w-]+\/socks$/.test(message.ready)) {
             this.#route(message.ready);
-            this.#publish("connected", { country: message.country });
+            this.#publish("connected", { endpoints: message.endpoints });
           }
         }
       }
@@ -115,7 +131,7 @@ class NymConnection {
       if (this.#session === session) {
         this.#session = null;
         this.#route(blocked);
-        this.#publish("offline", { error: session.error || "unavailable" });
+        this.#publish("offline", { error: errors[session.error] || errors.unavailable });
       }
     }
   }

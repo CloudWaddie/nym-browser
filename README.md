@@ -31,18 +31,31 @@ changes and rerun the build. The bundled updater is removed.
 
 ## Using Nym
 
-Choose a mode on the home page and click **Connect to Nym**. The Nym button
-in the toolbar returns to the connection page. All tabs and windows share one
-route. Disconnect before switching. Disconnecting does not erase site data or
-close open tabs. Use the browser's session reset to separate identities.
+Choose **Log in with NymVPN** to connect in Fast mode. The browser asks for
+your 24-word access code in a native prompt if the client has no saved
+account. The home page never receives the code. **Continue as guest** starts
+Mixnet without an account.
+
+Click **Mixnet** or **Fast** in the toolbar to switch in one step. Switching
+blocks traffic until the new route passes its check. Fast still requires a
+login the first time. A failed switch leaves the browser offline; select
+the other mode to reconnect. All tabs and windows share the same route.
+Switching does not clear cookies or close tabs. Use session reset to separate
+identities.
+
+Click the route icon to the left of the site lock, or the Nym icon in the
+toolbar, to inspect the current route or disconnect. The panel shows the
+selected gateways, their directory locations when known, and the current
+tab's destination. This is not a record of past requests. Mixnet's three
+intermediate nodes vary by packet; they are not a fixed circuit.
 
 - **Mixnet:** A fresh `nym-socks5-client` registers with a TLS gateway and
   uses a different exit's Network Requester. The client adds the three mix
   layers. Selection combines the Nym validator directory with NymVPN's public
   gateway probes. The standalone client needs no NymVPN subscription.
   Exit policies, bandwidth and latency vary. Setup tries up to three routes.
-  Temporary client keys and databases are
-  removed on orderly shutdown, not guaranteed after a crash. The underlying
+  Temporary client keys and databases are removed on orderly shutdown, not
+  guaranteed after a crash. The underlying
   client listens on an ephemeral loopback port without authentication; other
   local processes could use it while running.
 - **Fast (experimental):** Launches the pinned `nym-vpnd` and `nym-vpnc` in
@@ -69,7 +82,7 @@ Nym's own directory, account and gateway bootstrap traffic must leave the
 machine before a tunnel exists. Other apps, external handlers, installed
 extensions and local malware are outside this protection. Use HTTPS: the
 exit can read unencrypted traffic. The globe illustrates hop count, not the
-actual path or a live map; exit country is gateway metadata.
+actual path or a live map.
 
 ## Upstream sync
 
@@ -111,6 +124,7 @@ up a sparse checkout. To update:
 
 ```sh
 python3 -m unittest discover -s tests -v
+node --experimental-vm-modules --test tests/switch.test.mjs
 # Optional: registers a temporary client and fetches example.com over Nym.
 NYM_TEST_LIVE=1 python3 -m unittest discover -s tests -v
 ```

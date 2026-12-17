@@ -10,6 +10,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from mixnet import GATEWAYS, directory, gateway_info
 from transport import BIN, PIPE, child, relay
 
 
@@ -41,8 +42,20 @@ async def fast(folder, control, report):
                 if line == b"account\n":
                     report(account=True)
                     worker.stdin.write(await asyncio.wait_for(control.readline(), 180))
-                elif line == b"ready\n":
-                    yield folder / "socks", worker, None
+                elif line.startswith(b"ready "):
+                    ids = json.loads(line[6:])
+                    try:
+                        gateways = await asyncio.to_thread(directory, GATEWAYS)
+                    except (OSError, ValueError):
+                        gateways = []
+                    yield (
+                        folder / "socks",
+                        worker,
+                        {
+                            role: gateway_info(gateways, key)
+                            for role, key in ids.items()
+                        },
+                    )
                     return
                 elif line == b"invalid\n":
                     raise RuntimeError("invalid")
@@ -165,6 +178,16 @@ async def serve(reader, writer):
         writer.close()
 
 
+def tunnel_gateways(status):
+    match = re.match(
+        rb"State: Connected wg to \S+ \[([A-Za-z0-9]+)\] \S+ \S+ \[([A-Za-z0-9]+)\]",
+        status,
+    )
+    if not match:
+        return None
+    return {"entry": match[1].decode(), "exit": match[2].decode()}
+
+
 async def worker(folder):
     isolate()
     print("isolated", flush=True)
@@ -197,14 +220,15 @@ async def worker(folder):
             "tunnel", "set", "--two-hop", "on", "--ipv6", "off", "--netstack", "off"
         )
         await vpn("connect", "--wait")
-        if not (await vpn("status")).startswith(b"State: Connected wg "):
+        gateways = tunnel_gateways(await vpn("status"))
+        if not gateways:
             return
         socket.if_nametoindex("tun1")
         async with await asyncio.start_unix_server(serve, folder / "socks"):
-            print("ready", flush=True)
+            print("ready", json.dumps(gateways), flush=True)
             while True:
                 await asyncio.sleep(2)
-                if not (await vpn("status")).startswith(b"State: Connected wg "):
+                if tunnel_gateways(await vpn("status")) != gateways:
                     return
 
 

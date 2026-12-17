@@ -10,7 +10,9 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
       return;
     }
     if (name === "Nym:Subscribe") {
-      this.#unsubscribe ??= Nym.subscribe(state => this.sendAsyncMessage("Nym:State", state));
+      this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error }) => {
+        this.sendAsyncMessage("Nym:State", { phase, mode, error });
+      });
       return;
     }
     const win = this.browsingContext.topChromeWindow;

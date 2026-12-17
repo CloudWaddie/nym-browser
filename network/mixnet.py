@@ -65,6 +65,16 @@ def directory(url):
         return json.load(response)
 
 
+def gateway_info(gateways, identity):
+    gateway = next((g for g in gateways if g["identity_key"] == identity), {})
+    location = gateway.get("location") or {}
+    return {
+        "id": identity,
+        "city": location.get("city"),
+        "country": location.get("two_letter_iso_country_code"),
+    }
+
+
 def disable_stats(config):
     text = config.read_text()
     section = "[core.debug.stats_reporting]\nenabled = "
@@ -134,4 +144,13 @@ async def mixnet(folder, nodes, gateways):
                 raise
             return reader, writer
 
-        yield client, connect, country
+        exit_info = gateway_info(gateways, provider.split("@")[-1])
+        exit_info["country"] = exit_info["country"] or country
+        yield (
+            client,
+            connect,
+            {
+                "entry": gateway_info(gateways, entry),
+                "exit": exit_info,
+            },
+        )

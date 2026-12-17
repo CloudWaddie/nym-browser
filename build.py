@@ -130,6 +130,22 @@ def browser_prefs(text):
     return re.sub(r"https://mullvad\.net/[^\" ]+", PROJECT, text)
 
 
+def browser_window(text):
+    text = replace(
+        text,
+        "</head>",
+        '<link rel="stylesheet" href="chrome://browser/content/nym/toolbar.css" />\n</head>',
+    )
+    popup = '<popupset id="mainPopupSet">'
+    text = replace(text, popup, popup + (UI / "route-panel.xml").read_text())
+    for anchor, fragment in (
+        ('<box id="identity-icon-box"', "route-icon.xml"),
+        ('<toolbaritem id="PanelUI-button"', "switch.xml"),
+    ):
+        text = replace(text, anchor, (UI / fragment).read_text() + anchor)
+    return text
+
+
 def overlay(app):
     import cairosvg
 
@@ -191,11 +207,7 @@ def overlay(app):
     for name in ("toolbar.js", "toolbar.css"):
         files[CONTENT + "nym/" + name] = (UI / name).read_bytes()
     edits = {
-        CONTENT + "browser.xhtml": lambda s: replace(
-            s,
-            "</head>",
-            '<link rel="stylesheet" href="chrome://browser/content/nym/toolbar.css" />\n</head>',
-        ),
+        CONTENT + "browser.xhtml": browser_window,
         CONTENT + "browser-main.js": lambda s: replace(
             s, "mullvadDoHNotification.js", "nym/toolbar.js"
         ),

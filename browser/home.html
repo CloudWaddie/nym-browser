@@ -12,7 +12,6 @@
 <body>
   <header>
     <div class="brand"><img src="chrome://branding/content/about-logo.svg" alt="">Nym Browser</div>
-    <button id="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.83c-1 .4-1 1.1-1 2M12 17h.01"/></svg>How it works</button>
   </header>
   <main>
     <figure aria-hidden="true">
@@ -57,48 +56,21 @@
           <path d="M110 81v11m-5.5-5.5h11M503 347v11m-5.5-5.5h11M163 485v11m-5.5-5.5h11" stroke="#62c68e"/>
         </g>
       </svg>
-      <figcaption><span id="hops">5 hops</span><span id="path">Entry · 3 mix nodes · Exit</span></figcaption>
     </figure>
     <section>
-      <div role="status" id="status">Not connected</div>
-      <h1 id="title">Welcome to Nym</h1>
-      <p id="intro">Choose how your browser connects to the internet.</p>
-      <fieldset>
-        <legend>Connection mode</legend>
-        <label>
-          <input type="radio" name="mode" value="mixnet" checked>
-          <span class="mode-icon"><img src="chrome://browser/content/nym/anonymous.svg" alt=""></span>
-          <span><strong>Mixnet <small>5 hops</small></strong>Extra privacy with cover traffic</span>
-        </label>
-        <label>
-          <input type="radio" name="mode" value="fast">
-          <span class="mode-icon"><img src="chrome://browser/content/nym/fast.svg" alt=""></span>
-          <span><strong>Fast <small>2 hops</small></strong>WireGuard speed with NymVPN</span>
-        </label>
-      </fieldset>
-      <div id="details" hidden>
-        <div>Connection <b id="mode"></b></div>
-        <div id="location">Exit country <b id="country"></b></div>
-        <div>Protected traffic <b>This browser only</b></div>
-      </div>
+      <div role="status" id="status" hidden></div>
+      <h1 id="title">Log in to Nym</h1>
+      <p id="intro">Use your NymVPN account to start browsing.</p>
       <p id="error" role="alert" hidden></p>
-      <button id="connect" class="primary" disabled>Connect to Nym <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
-      <button id="browse" class="primary" hidden>Start browsing <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
-      <button id="disconnect" hidden>Disconnect</button>
-      <div class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span id="hint">Browsing stays blocked until you connect.</span></div>
+      <button id="login" class="primary" disabled>
+        <svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><path d="M13 12h9m-2 0v4m-4-4v3"/></svg>
+        Log in with NymVPN
+      </button>
+      <button id="guest" disabled>Continue as guest <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <button id="browse" class="primary" hidden><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Search or enter address</button>
+      <button id="disconnect" hidden>Cancel</button>
     </section>
   </main>
   <footer><span>Private browsing</span><span>Powered by the Nym network</span></footer>
-  <dialog aria-labelledby="guide">
-    <form method="dialog"><button aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form>
-    <h2 id="guide">How it works</h2>
-    <h3>Mixnet · 5 hops</h3>
-    <p>Traffic goes through an entry gateway, three mixing nodes and an exit. Cover traffic and randomized delays make patterns harder to trace. Pages can load more slowly.</p>
-    <h3>Fast · 2 hops</h3>
-    <p>Two WireGuard tunnels separate your address from the sites you visit. Fast uses Cloudflare DNS over HTTPS through the exit. Requires NymVPN, Linux user namespaces and TUN.</p>
-    <h3>Only inside Nym Browser</h3>
-    <p>Other apps keep their usual connection. Nym contacts its directory and gateways to get online, then checks the route with nym.com. Use HTTPS to protect what you send beyond the exit.</p>
-    <p>Disconnect before changing modes. Switching does not clear open tabs or cookies. Use New Identity for a fresh session.</p>
-  </dialog>
 </body>
 </html>

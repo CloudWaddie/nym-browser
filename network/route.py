@@ -43,7 +43,7 @@ async def probe(path):
 
 @asynccontextmanager
 async def mix_proxy(folder, nodes, gateways):
-    async with mixnet(folder, nodes, gateways) as (client, connect, country):
+    async with mixnet(folder, nodes, gateways) as (client, connect, endpoints):
         path = folder / "socks"
 
         async def forward(reader, writer):
@@ -56,7 +56,7 @@ async def mix_proxy(folder, nodes, gateways):
                 writer.close()
 
         async with await asyncio.start_unix_server(forward, path):
-            yield path, client, country
+            yield path, client, endpoints
 
 
 @asynccontextmanager
@@ -88,8 +88,8 @@ async def verified_route(mode, control):
 
 
 async def run(mode, control):
-    async with verified_route(mode, control) as (path, process, country):
-        report(ready=path.as_uri(), country=country)
+    async with verified_route(mode, control) as (path, process, endpoints):
+        report(ready=path.as_uri(), endpoints=endpoints)
         await process.wait()
         raise ConnectionError
 
