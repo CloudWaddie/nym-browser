@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src chrome:; script-src chrome:; style-src chrome:; font-src chrome:; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Nym Browser</title>
+  <link rel="icon" href="chrome://branding/content/icon32.png">
+  <link rel="stylesheet" href="chrome://browser/content/mullvad-browser/aboutMullvadBrowser.css">
+  <script defer src="chrome://browser/content/mullvad-browser/aboutMullvadBrowser.js"></script>
+</head>
+<body data-phase="offline">
+  <header>
+    <div class="brand"><img src="chrome://branding/content/about-logo.svg" alt="">Nym Browser</div>
+  </header>
+  <main>
+    <figure aria-hidden="true">
+      <svg class="world" viewBox="0 0 560 540">
+        <defs>
+          <radialGradient id="ocean" cx=".58" cy=".59" r=".61">
+            <stop stop-color="#06110f"/><stop offset=".68" stop-color="#082019"/><stop offset=".93" stop-color="#0c3c27"/><stop offset="1" stop-color="#207c51"/>
+          </radialGradient>
+          <radialGradient id="shadow" cx=".37" cy=".24" r=".75">
+            <stop offset=".2" stop-color="#03100e" stop-opacity="0"/><stop offset=".92" stop-color="#03100e" stop-opacity=".71"/><stop offset="1" stop-color="#03100e" stop-opacity=".4"/>
+          </radialGradient>
+          <g id="node">
+            <circle r="20" fill="#52ffa3" opacity=".09"/><circle r="12" fill="#53ff99" opacity=".2"/>
+            <circle r="7" fill="#092119" stroke="#78ffb4" stroke-width="1.5"/><circle r="3.7" fill="#bcffda"/>
+          </g>
+          <path id="route" d="M98 253 Q96 139 183 170 Q188 274 270 250 Q269 122 353 153 Q462 130 461 285"/>
+          <path id="shortcut" d="M98 253 Q277 14 461 285"/>
+        </defs>
+        <g fill="none" stroke="#2b6550">
+          <circle cx="280" cy="270" r="245" stroke-dasharray="2 7"/>
+          <circle cx="280" cy="270" r="217" opacity=".45"/>
+          <ellipse cx="280" cy="270" rx="275" ry="115" transform="rotate(-26 280 270)"/>
+          <ellipse cx="280" cy="270" rx="270" ry="100" transform="rotate(36 280 270)" stroke-dasharray="4 6"/>
+        </g>
+        <circle cx="280" cy="270" r="192" fill="url(#ocean)" stroke="#318b5a"/>
+        <g fill="none" stroke="#76e5a3" opacity=".13" stroke-width=".8">
+          <ellipse cx="280" cy="270" rx="90" ry="191"/>
+          <ellipse cx="280" cy="270" rx="162" ry="191"/>
+          <path d="M280 78v384M88 270q192 125 384 0M104 193q176 110 352 0M154 126q126 72 252 0M109 357q171 115 342 0"/>
+        </g>
+        <image width="560" height="540" href="chrome://browser/content/nym/earth.svg"/>
+        <circle cx="280" cy="270" r="191" fill="url(#shadow)"/>
+        <g fill="none" stroke="#7df9ac" stroke-width="2" class="lines">
+          <use class="mix" href="#route"/><use class="fast" href="#shortcut"/>
+        </g>
+        <g class="mix">
+          <use href="#node" x="183" y="170"/><use href="#node" x="270" y="250"/><use href="#node" x="353" y="153"/>
+        </g>
+        <use href="#node" x="98" y="253"/><use href="#node" x="461" y="285"/>
+        <g fill="#81ffb8">
+          <circle cx="427" cy="74" r="3"/><circle cx="65" cy="386" r="3"/><circle cx="411" cy="443" r="3"/>
+          <path d="M110 81v11m-5.5-5.5h11M503 347v11m-5.5-5.5h11M163 485v11m-5.5-5.5h11" stroke="#62c68e"/>
+        </g>
+      </svg>
+    </figure>
+    <section>
+      <div role="status" id="status" hidden></div>
+      <h1 id="title"><img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"> Browser</h1>
+      <p id="intro" aria-live="polite">Use your 24-word NymVPN access code.</p>
+      <p id="error" role="alert" hidden></p>
+      <button id="login" class="primary" disabled>Log in with NymVPN</button>
+      <button id="guest" disabled>Continue as guest</button>
+      <button id="browse" class="primary" hidden><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Search or enter address</button>
+      <button id="disconnect" hidden>Cancel</button>
+    </section>
+  </main>
+  <footer><span>Private browsing</span><span>Powered by the Nym network</span></footer>
+</body>
+</html>

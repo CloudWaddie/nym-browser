@@ -1,0 +1,6 @@
+<description class="text-blurb" id="mullvadBrowserDesc">
+  An independent browser built on Mullvad Browser and the Tor Project’s hardened Firefox base. Browser traffic uses Nym, not the Tor network.
+</description>
+<description class="text-blurb">
+  <label is="text-link" href="https://github.com/CloudWaddie/nym-browser">Source and manual updates</label>
+</description>

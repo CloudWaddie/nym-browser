@@ -1,0 +1,4 @@
+<box id="nym-route" role="button" class="identity-box-button" align="center"
+     tooltiptext="Show Nym route" aria-label="Show Nym route" aria-haspopup="dialog" tabindex="0">
+  <image src="chrome://browser/content/nym/route.svg"/>
+</box>

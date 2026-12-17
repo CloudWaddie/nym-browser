@@ -1,0 +1,22 @@
+<panel id="nym-panel" class="panel-no-padding" type="arrow" orient="vertical"
+       role="dialog" aria-labelledby="nym-heading">
+  <html:div id="nym-card">
+    <html:div id="nym-heading">Nym route <html:span id="nym-status" role="status"/></html:div>
+    <html:div id="nym-summary"/>
+    <html:ol id="nym-path">
+      <html:li>This browser</html:li>
+      <html:li>
+        <html:strong id="nym-entry"/>
+        <html:span>Entry gateway <html:code id="nym-entry-key"/></html:span>
+      </html:li>
+      <html:li id="nym-layers">3 mix nodes<html:span>Chosen per packet</html:span></html:li>
+      <html:li>
+        <html:strong id="nym-exit"/>
+        <html:span>Exit gateway <html:code id="nym-exit-key"/></html:span>
+      </html:li>
+      <html:li id="nym-destination"/>
+    </html:ol>
+    <html:p id="nym-notice"/>
+    <html:button id="nym-disconnect">Disconnect</html:button>
+  </html:div>
+</panel>

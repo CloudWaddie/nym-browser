@@ -1,0 +1,140 @@
+@font-face {
+  font-family: Space;
+  src: url("chrome://browser/content/nym/space-grotesk.ttf");
+}
+:root {
+  color-scheme: dark;
+  --mint: #5bf0a0;
+  --muted: #a4afab;
+  --edge: #2c3633;
+  font: 15px Arimo, sans-serif;
+  color: #f7faf8;
+  background: #0b0e0e;
+}
+* { box-sizing: border-box; }
+[hidden], .fast, body[data-mode=fast]:not([data-phase=offline]) .mix { display: none !important; }
+body[data-mode=fast]:not([data-phase=offline]) .fast { display: block !important; }
+body[data-phase=connected] {
+  margin: 0 auto;
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: clamp(18px, 4vh, 44px) 4.5vw 3vh;
+  background: radial-gradient(ellipse at 28% 48%, #0e241b 0%, transparent 45%);
+}
+button {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 8px 0;
+}
+button:disabled { cursor: wait; opacity: .6; }
+button:hover { color: var(--mint); }
+button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+button svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.8;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+header, footer, .brand, #status { display: flex; align-items: center; }
+header, footer { justify-content: space-between; }
+.brand { font: 650 22px Space, sans-serif; letter-spacing: -.9px; gap: 11px; }
+.brand img { width: 34px; }
+main {
+  display: grid;
+  align-self: center;
+  grid-template-columns: 1.2fr 1fr;
+  align-items: center;
+  margin: 34px auto;
+  gap: clamp(40px, 7vw, 116px);
+  width: min(100%, 1080px);
+}
+figure { margin: 0; position: relative; }
+.world { width: 100%; display: block; }
+.lines { filter: drop-shadow(0 0 5px #34e781); }
+.lines use { stroke-dasharray: 6 5; animation: flow 6s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -110; } }
+@media (prefers-reduced-motion: reduce) { .lines use { animation: none; } }
+#status { font-size: 13px; gap: 9px; color: #c2cac6; }
+#status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #99a59f;
+  box-shadow: 0 0 0 4px #9da69f16;
+  margin-inline-start: 4px;
+}
+body[data-phase=connected] #status { color: var(--mint); }
+body[data-phase=connected] #status::before { background: var(--mint); box-shadow: 0 0 0 4px #5bf0a01c; }
+h1, .primary { font-family: Space, sans-serif; }
+h1 { font-size: clamp(33px, 3.55vw, 49px); font-weight: 600; letter-spacing: -.055em; line-height: 1.12; margin: 18px 0 10px; }
+p { color: var(--muted); line-height: 1.55; margin: 0; }
+.primary { background: var(--mint); color: #071a10; width: 100%; border-radius: 13px; font-size: 17px; font-weight: 650; min-height: 54px; gap: 12px; }
+.primary:hover { background: #79ffb5; color: #071a10; }
+.primary svg { width: 21px; height: 21px; }
+#intro { margin-bottom: 30px; font-size: 16px; }
+#title img { height: .72em; filter: brightness(0) invert(1); }
+#error { color: #ffbb94; font-size: 14px; margin-bottom: 20px; }
+footer { color: #899591; font-size: 12px; }
+@media (max-width: 960px) {
+  main { grid-template-columns: 1fr 1.1fr; gap: 3vw; }
+}
+@media (max-width: 730px) {
+  main { display: flex; flex-direction: column; margin-block: 15px 32px; }
+  section { width: min(100%, 400px); }
+  figure { width: 200px; }
+  .brand { font-size: 18px; }
+}
+@media (max-height: 680px) {
+  body { padding-block: 12px; }
+  main { margin: 15px auto; }
+  .world { max-height: 65vh; }
+}
+
+body:not([data-phase=connected]) {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  margin: 0;
+  padding: 32px 24px max(32px, 10vh);
+  background: #161819;
+  text-align: center;
+
+  header, figure, footer { display: none; }
+  main { display: block; width: min(100%, 330px); margin: 0; }
+  section { width: 100%; }
+  h1 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .27em;
+    font: 500 clamp(30px, 8vw, 42px)/1 Space, sans-serif;
+    letter-spacing: -.045em;
+    margin: 0 0 22px;
+  }
+  #intro { margin-bottom: 28px; font-size: 15px; color: #b8bbbd; }
+  button {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    border-radius: 7px;
+    font: 600 15px/1.4 Arimo, sans-serif;
+  }
+  #guest, #disconnect {
+    background: #2b2e30;
+    font-weight: 400;
+    &:hover { background: #373b3e; color: white; }
+  }
+  #guest { margin-top: 10px; }
+}
