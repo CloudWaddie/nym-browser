@@ -14,7 +14,7 @@
 * { box-sizing: border-box; }
 [hidden], .fast, body[data-mode=fast]:not([data-phase=offline]) .mix { display: none !important; }
 body[data-mode=fast]:not([data-phase=offline]) .fast { display: block !important; }
-body {
+body[data-phase=connected] {
   margin: 0 auto;
   min-height: 100vh;
   display: grid;
@@ -75,7 +75,6 @@ figure { margin: 0; position: relative; }
   box-shadow: 0 0 0 4px #9da69f16;
   margin-inline-start: 4px;
 }
-body[data-phase=connecting] #status::before { background: #ffc76d; }
 body[data-phase=connected] #status { color: var(--mint); }
 body[data-phase=connected] #status::before { background: var(--mint); box-shadow: 0 0 0 4px #5bf0a01c; }
 h1, .primary { font-family: Space, sans-serif; }
@@ -85,10 +84,8 @@ p { color: var(--muted); line-height: 1.55; margin: 0; }
 .primary:hover { background: #79ffb5; color: #071a10; }
 .primary svg { width: 21px; height: 21px; }
 #intro { margin-bottom: 30px; font-size: 16px; }
-#disconnect { width: 100%; padding: 15px; margin-top: 10px; border-radius: 12px; border: 1px solid var(--edge); }
-#guest { width: 100%; padding: 15px; margin-top: 10px; color: #bbc9c3; }
-#guest:hover { color: var(--mint); }
-#error { color: #ffbb94; font-size: 14px; margin-bottom: 16px; }
+#title img { height: .72em; filter: brightness(0) invert(1); }
+#error { color: #ffbb94; font-size: 14px; margin-bottom: 20px; }
 footer { color: #899591; font-size: 12px; }
 @media (max-width: 960px) {
   main { grid-template-columns: 1fr 1.1fr; gap: 3vw; }
@@ -103,4 +100,41 @@ footer { color: #899591; font-size: 12px; }
   body { padding-block: 12px; }
   main { margin: 15px auto; }
   .world { max-height: 65vh; }
+}
+
+body:not([data-phase=connected]) {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  margin: 0;
+  padding: 32px 24px max(32px, 10vh);
+  background: #161819;
+  text-align: center;
+
+  header, figure, footer { display: none; }
+  main { display: block; width: min(100%, 330px); margin: 0; }
+  section { width: 100%; }
+  h1 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .27em;
+    font: 500 clamp(30px, 8vw, 42px)/1 Space, sans-serif;
+    letter-spacing: -.045em;
+    margin: 0 0 22px;
+  }
+  #intro { margin-bottom: 28px; font-size: 15px; color: #b8bbbd; }
+  button {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    border-radius: 7px;
+    font: 600 15px/1.4 Arimo, sans-serif;
+  }
+  #guest, #disconnect {
+    background: #2b2e30;
+    font-weight: 400;
+    &:hover { background: #373b3e; color: white; }
+  }
+  #guest { margin-top: 10px; }
 }

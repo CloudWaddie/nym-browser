@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="chrome://browser/content/mullvad-browser/aboutMullvadBrowser.css">
   <script defer src="chrome://browser/content/mullvad-browser/aboutMullvadBrowser.js"></script>
 </head>
-<body>
+<body data-phase="offline">
   <header>
     <div class="brand"><img src="chrome://branding/content/about-logo.svg" alt="">Nym Browser</div>
   </header>
@@ -59,14 +59,11 @@
     </figure>
     <section>
       <div role="status" id="status" hidden></div>
-      <h1 id="title">Log in to Nym</h1>
-      <p id="intro">Use your NymVPN account to start browsing.</p>
+      <h1 id="title"><img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"> Browser</h1>
+      <p id="intro" aria-live="polite">Use your 24-word NymVPN access code.</p>
       <p id="error" role="alert" hidden></p>
-      <button id="login" class="primary" disabled>
-        <svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><path d="M13 12h9m-2 0v4m-4-4v3"/></svg>
-        Log in with NymVPN
-      </button>
-      <button id="guest" disabled>Continue as guest <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <button id="login" class="primary" disabled>Log in with NymVPN</button>
+      <button id="guest" disabled>Continue as guest</button>
       <button id="browse" class="primary" hidden><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Search or enter address</button>
       <button id="disconnect" hidden>Cancel</button>
     </section>

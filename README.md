@@ -141,6 +141,7 @@ source and license notices for each component and review trademark permissions.
   and [slirp4netns](https://github.com/rootless-containers/slirp4netns/tree/v1.3.8).
 - App icon, mode glyphs and dark palette: [NymVPN desktop](https://github.com/nymtech/nym-vpn-client/tree/ce8101156ae5960a2961c5f11c77b06b0a10c8ea/nym-vpn-app)
   (`public/icon.svg`, `src/assets/icons/gateway-mode/`, `src/styles.css`).
+  The login wordmark comes from [NymVPN's desktop SVG](https://github.com/nymtech/nym-vpn-client/blob/99609fe3ed312c551652be309fa6a5d39eb4e7dc/nym-vpn-app/src/assets/icons/nymvpn-text-logo.svg).
   The Nym marks belong to their respective owners.
 - [Space Grotesk](https://github.com/google/fonts/tree/main/ofl/spacegrotesk)
   (OFL, see `browser/art/OFL.txt`). Globe derived from public-domain

@@ -6,12 +6,10 @@ window.addEventListener("NymState", ({ detail: { phase, mode, error } }) => {
   const name = mode === "mixnet" ? "Mixnet" : "Fast";
   document.body.dataset.phase = phase;
   document.body.dataset.mode = mode;
-  el("status").hidden = !online && !busy;
-  el("status").textContent = online ? `Connected · ${name}` : "Connecting";
-  el("title").textContent = online ? "Nym Browser" : busy ? "Finding a route" : "Log in to Nym";
+  el("status").hidden = !online;
+  el("status").textContent = `Connected · ${name}`;
   el("intro").textContent = online ? "Use the route icon beside the address to see your path." :
-    busy ? "Browsing stays blocked until the route is verified." :
-      "Use your NymVPN account to start browsing.";
+    busy ? `Connecting to ${name}…` : "Use your 24-word NymVPN access code.";
   for (const id of ["login", "guest"]) {
     el(id).disabled = false;
     el(id).hidden = busy || online;
