@@ -14,6 +14,9 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from browser.settings import add_settings
+from proxy.prepare import prepare
+
 ROOT = Path(__file__).resolve().parent
 UI = ROOT / "browser"
 CACHE = ROOT / ".cache"
@@ -48,7 +51,7 @@ def sources():
         tag = (
             f"{name}-{pins['series']}"
             if name != "tor-browser-build"
-            else f"mb-{pins['version']}-build1"
+            else f"mb-{pins['version']}-build{pins.get('build', 1)}"
         )
         path = CACHE / tag
         if not path.exists():
@@ -236,10 +239,30 @@ def overlay(app):
                 r"/(?:torconnect|torcircuit|onionservices|abouttor)/", name.lower()
             ):
                 raise ValueError(f"Unexpected Tor component: {name}")
+    add_settings(files, edits, CONTENT, replace)
     repack(archive, files, edits)
 
 
+def build_proxy():
+    prepare(download, CACHE)
+    subprocess.run(
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "--manifest-path",
+            ROOT / "proxy/Cargo.toml",
+            "--target-dir",
+            CACHE / "target",
+        ],
+        check=True,
+    )
+    return CACHE / "target/release/nym-browser-proxy"
+
+
 def assemble(target):
+    proxy = build_proxy()
     with tarfile.open(download("engine")) as src:
         src.extractall(target, filter="data")
     bundle = target / "mullvad-browser"
@@ -277,15 +300,9 @@ def assemble(target):
     shutil.copytree(
         ROOT / "network", network, ignore=shutil.ignore_patterns("__pycache__")
     )
-    shutil.copyfile(download("mixnet"), network / "nym-socks5-client")
-    shutil.copyfile(download("slirp"), network / "slirp4netns")
-    with tarfile.open(download("vpn")) as src:
-        for member in src:
-            name = Path(member.name).name
-            if name in ("nym-vpnd", "nym-vpnc") and member.isfile():
-                (network / name).write_bytes(src.extractfile(member).read())
-    for name in ("nym-vpnd", "nym-vpnc", "nym-socks5-client", "slirp4netns"):
-        (network / name).chmod(0o755)
+    shutil.copy(proxy, network)
+    shutil.copy(ROOT / "updates/update.py", bundle)
+    (bundle / "update.py").chmod(0o755)
     for name in ("nym-browser", "LICENSE", "README.md", "upstream.json"):
         shutil.copy(ROOT / name, bundle)
     (bundle / "nym-browser").chmod(0o755)

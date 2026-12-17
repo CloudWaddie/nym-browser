@@ -1,18 +1,19 @@
 # Nym Browser
 
-An independent desktop browser based on the Tor Project and Mullvad's hardened
-browser engine, with browser-only routing through Nym. Not an official Nym,
-Mullvad or Tor Project release.
+Nym Browser routes browser traffic through the [Nym network](https://nym.com/)
+without changing how other applications connect. It uses the Linux x86-64
+build of Mullvad Browser, with a native Firefox settings pane, route inspector
+and a private SOCKS proxy. It does not connect to Tor.
 
-**Development build · Linux x86-64.** Mixnet works without installing a VPN
-service. Fast is experimental: it needs a NymVPN account and a compatible
-Linux kernel. It has not been verified end to end with a subscription. This is
-not an audited anonymity tool.
+This is an independent development build, not a release from Nym, Mullvad or
+the Tor Project. It has not been audited. Both modes require an active
+NymVPN subscription. End-to-end testing with a paid account is still pending.
 
 ## Build and run
 
-Use a regular user account. You need [uv](https://docs.astral.sh/uv/),
-Python 3.12+ at `/usr/bin/python3`, Cairo, and the libraries required by
+Use a regular Linux account with Python 3.12 or later at `/usr/bin/python3`,
+[uv](https://docs.astral.sh/uv/), stable [Rust](https://rustup.rs/), a C/C++
+toolchain, CMake, pkg-config, Cairo and the desktop libraries needed by
 [Mullvad Browser](https://mullvad.net/en/download/browser/linux).
 
 ```sh
@@ -20,129 +21,88 @@ uv run build.py
 ./dist/nym-browser/nym-browser
 ```
 
-The build downloads pinned Linux releases, verifies their SHA-256 hashes and
-the engine's source stamp, and assembles a portable directory. Copy the whole
-directory to move it. Close the browser before rebuilding. The profile lives
-in `$XDG_DATA_HOME/nym-browser` (default `~/.local/share/nym-browser`).
+The first build downloads the pinned browser and compiles the Rust proxy.
+The portable application is the whole `dist/nym-browser/` directory. Close
+the browser before rebuilding. Neither mode needs root, a system service,
+network namespaces or a TUN device.
 
-**Updates are manual.** Do not install a stock browser update over this
-directory: it would remove the network controls. Pull reviewed upstream pin
-changes and rerun the build. The bundled updater is removed.
+## Connect
 
-## Using Nym
+Select **Log in with NymVPN** and enter your 24-word access code in the
+browser prompt. The first login registers a device on your subscription.
+The code stays in memory for the session. **Disconnect** blocks browsing
+but keeps you logged in. **Settings → Nym → Log out** ends the session.
+Logging out does not remove the device from your NymVPN account.
 
-Choose **Log in with NymVPN** to connect in Fast mode. The browser asks for
-your 24-word access code in a native prompt if the client has no saved
-account. The home page never receives the code. **Continue as guest** starts
-Mixnet without an account.
+| Mode | Route |
+| --- | --- |
+| Mixnet | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
+| Fast | Two WireGuard gateways. The `nym-smoldvpn` userspace stack handles TCP and DNS inside the tunnel. |
 
-Click **Mixnet** or **Fast** in the toolbar to switch in one step. Switching
-blocks traffic until the new route passes its check. Fast still requires a
-login the first time. A failed switch leaves the browser offline; select
-the other mode to reconnect. All tabs and windows share the same route.
-Switching does not clear cookies or close tabs. Use session reset to separate
-identities.
+Switch modes in the toolbar or at `about:preferences#nym`. The route icon
+beside the site lock shows the current gateways. On internal pages, use the
+Nym toolbar button instead. The intermediate mix nodes vary by packet.
+Randomized timing and padding do not make the connection a constant-rate
+stream or make every packet on the wire the same size.
 
-Click the route icon to the left of the site lock, or the Nym icon in the
-toolbar, to inspect the current route or disconnect. The panel shows the
-selected gateways, their directory locations when known, and the current
-tab's destination. This is not a record of past requests. Mixnet's three
-intermediate nodes vary by packet; they are not a fixed circuit.
+All tabs and windows share one route. Switching does not clear cookies,
+site data or logins. Use HTTPS: exit operators can read unencrypted traffic.
 
-- **Mixnet:** A fresh `nym-socks5-client` registers with a TLS gateway and
-  uses a different exit's Network Requester. The client adds the three mix
-  layers. Selection combines the Nym validator directory with NymVPN's public
-  gateway probes. The standalone client needs no NymVPN subscription.
-  Exit policies, bandwidth and latency vary. Setup tries up to three routes.
-  Temporary client keys and databases are removed on orderly shutdown, not
-  guaranteed after a crash. The underlying
-  client listens on an ephemeral loopback port without authentication; other
-  local processes could use it while running.
-- **Fast (experimental):** Launches the pinned `nym-vpnd` and `nym-vpnc` in
-  private Linux user, PID, mount and network namespaces. `slirp4netns`
-  supplies the uplink. Namespace root maps to the invoking user, not host
-  root. The host needs unprivileged user namespaces, user access to
-  `/dev/net/tun`, nftables support, `unshare`, `mount`, libmnl, libnftnl
-  and libdbus. No host daemon, host route edits or sudo. Unsupported systems
-  stay offline; Fast does not silently substitute Mixnet.
+## Network and storage
 
-  The native password prompt passes an API account recovery phrase to the
-  isolated Nym client over stdin, not a web page or command-line argument.
-  NymVPN stores account state in the profile's sibling `fast/` directory;
-  treat it as sensitive. Removing that directory while the browser is closed
-  discards local account data, not the remote device registration. Fast
-  supports IPv4 TCP destinations. DNS goes to Cloudflare over HTTPS through
-  the exit tunnel, not the host resolver.
+Firefox starts with a locked, unusable proxy. The browser enables a private
+Unix socket only after the helper checks the subscription and completes a
+TLS request to `nym.com` through that socket. A failed switch or helper exit
+leaves browsing blocked. Direct proxy fallback, browser DNS, WebRTC and
+HTTP/3 are disabled.
 
-The browser starts with a locked, unusable SOCKS target. Only a successful
-TLS check to `nym.com` **through the route** enables a private Unix socket.
-Disconnect or helper exit restores the blocked target and drops HTTP
-connections. WebRTC, HTTP/3, browser DNS and direct proxy failover are disabled.
-Nym's own directory, account and gateway bootstrap traffic must leave the
-machine before a tunnel exists. Other apps, external handlers, installed
-extensions and local malware are outside this protection. Use HTTPS: the
-exit can read unencrypted traffic. The globe illustrates hop count, not the
-actual path or a live map.
+The helper contacts Nym's account, credential, directory and gateway services
+outside the browser proxy. This includes subscription rechecks. Nym and
+your network operator can observe connections to those services. The browser
+does not protect external applications, downloaded files opened elsewhere
+or a compromised local account.
 
-## Upstream sync
+The profile and private device data live under `$XDG_DATA_HOME/nym-browser`
+(default `~/.local/share/nym-browser`). Treat `accounts/` as sensitive: it
+contains device keys and bandwidth credentials. The browser does not write
+the access code to this directory.
 
-Tor Browser and Mullvad Browser are sibling builds on the shared Base Browser
-patch set. Mullvad's tree already excludes Tor Connect, circuits, the Tor
-daemon and onion services. Nym uses that release as the engine, not a Tor
-bundle with its proxy turned off. We retain private browsing, fingerprinting
-defenses, letterboxing, NoScript and uBlock Origin, but remove the Mullvad
-extension and DoH defaults.
+## Maintenance
 
-`build.py` applies a chrome/resource overlay, not a Firefox source rebuild or
-a WebExtension. The upstream C++ `about:mullvad-browser` registration and
-actor names remain internal integration points. `browser/` contains the UI,
-window actors and parent-process controller. `network/` contains the route
-workers. No Firefox source snapshots or release binaries are committed.
+This repository overlays the published Mullvad Browser bundle; it does not
+rebuild Firefox. Tor Browser and Mullvad Browser share a common base.
+`uv run build.py sources` checks out the corresponding source tags for
+comparison using the commits in [upstream.json](upstream.json).
+
+* [Upstream checks](docs/upstream.md) verify the signed stable browser and
+  propose pin changes for review. Nym SDK versions are locked separately in
+  [proxy/Cargo.lock](proxy/Cargo.lock). The [build adapters](proxy/prepare.py)
+  align the NymVPN account crates with the SDK and replace the SDK's local TCP
+  listener with a Unix socket.
+* [Signed releases](docs/updates.md) check for updates through a verified
+  Nym route. Downloads require confirmation and install at the next launch.
+  Local builds are unsigned: update the checkout and rebuild instead.
+
+Run the following after building:
 
 ```sh
-uv run build.py sources
-```
-
-This creates filtered, no-checkout clones of all three pinned tags under
-`.cache/`. Use `git -C <clone> show HEAD:<path>` to inspect files, or set
-up a sparse checkout. To update:
-
-1. Check `projects/firefox/config` in the matching
-   [tor-browser-build](https://gitlab.torproject.org/tpo/applications/tor-browser-build)
-   `mb-<version>-build1` tag. Compare the corresponding
-   [Tor](https://gitlab.torproject.org/tpo/applications/tor-browser) and
-   [Mullvad](https://gitlab.torproject.org/tpo/applications/mullvad-browser)
-   `browser/components`, `browser/app/profile`, branding and actor changes.
-2. Verify release signatures independently, update the peeled commit IDs,
-   URLs and hashes in `upstream.json`, then rerun `sources` and the build.
-   Upstream changes to expected patch locations should fail the build. Review
-   the result; a checksum alone doesn't establish trust in a new release.
-3. Run the tests below. Check startup without a route, the toolbar across
-   windows, cancellation, loss of the helper while browsing, and both modes
-   on a compatible system. Check that Fast uses two TUNs, with `tun1` the
-   exit, before updating the NymVPN pin.
-
-```sh
+cargo test --locked --release --manifest-path proxy/Cargo.toml --target-dir .cache/target
 python3 -m unittest discover -s tests -v
 node --experimental-vm-modules --test tests/switch.test.mjs
-# Optional: registers a temporary client and fetches example.com over Nym.
-NYM_TEST_LIVE=1 python3 -m unittest discover -s tests -v
 ```
 
-## Sources and licenses
+Set `NYM_TEST_LIVE=1` for the Python suite only if you intend to register
+a device and use subscription bandwidth. The live tests prompt for a code
+and fetch `example.com` through each mode.
 
-The new code is GPL-3.0-only. Upstream browser code and resources retain their
-original licenses (including MPL 2.0); see `about:license` and the bundled
-`MullvadBrowser/Docs`. Before redistributing binaries, supply the corresponding
-source and license notices for each component and review trademark permissions.
+## License
 
-- [Nym client](https://github.com/nymtech/nym/tree/nym-binaries-v2026.24-kyoto),
-  [NymVPN](https://github.com/nymtech/nym-vpn-client/tree/nym-vpn-v2026.18.0)
-  and [slirp4netns](https://github.com/rootless-containers/slirp4netns/tree/v1.3.8).
-- App icon, mode glyphs and dark palette: [NymVPN desktop](https://github.com/nymtech/nym-vpn-client/tree/ce8101156ae5960a2961c5f11c77b06b0a10c8ea/nym-vpn-app)
-  (`public/icon.svg`, `src/assets/icons/gateway-mode/`, `src/styles.css`).
-  The login wordmark comes from [NymVPN's desktop SVG](https://github.com/nymtech/nym-vpn-client/blob/99609fe3ed312c551652be309fa6a5d39eb4e7dc/nym-vpn-app/src/assets/icons/nymvpn-text-logo.svg).
-  The Nym marks belong to their respective owners.
-- [Space Grotesk](https://github.com/google/fonts/tree/main/ofl/spacegrotesk)
-  (OFL, see `browser/art/OFL.txt`). Globe derived from public-domain
-  [Natural Earth](https://www.naturalearthdata.com/) 1:110m land data.
+Project code is licensed under [GPL-3.0-only](LICENSE). Upstream components
+retain their own licenses; see `about:license` and the bundled browser docs.
+Redistributors must provide applicable source and notices and check trademark
+permissions.
+
+The [NymVPN desktop app](https://github.com/nymtech/nym-vpn-client/tree/ce8101156ae5960a2961c5f11c77b06b0a10c8ea/nym-vpn-app)
+provides the icons and palette. The [wordmark](https://github.com/nymtech/nym-vpn-client/blob/99609fe3ed312c551652be309fa6a5d39eb4e7dc/nym-vpn-app/src/assets/icons/nymvpn-text-logo.svg)
+belongs to Nym. Space Grotesk is distributed under the
+[SIL Open Font License](browser/art/OFL.txt).
