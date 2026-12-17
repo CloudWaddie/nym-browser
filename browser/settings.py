@@ -1,0 +1,45 @@
+from pathlib import Path
+
+
+def add_settings(files, edits, content, replace):
+    source = Path(__file__)
+    for ext in (".mjs", ".svg"):
+        files[content + "nym/settings" + ext] = source.with_suffix(ext).read_bytes()
+    files["localization/en-US/browser/preferences/nym.ftl"] = source.with_suffix(
+        ".ftl"
+    ).read_bytes()
+
+    def preferences_page(text):
+        text = replace(
+            text,
+            "</head>",
+            '<link rel="localization" href="browser/preferences/nym.ftl"/>\n</head>',
+        )
+        anchor = '<html:moz-page-nav-button id="category-privacy"'
+        return replace(
+            text,
+            anchor,
+            """<html:moz-page-nav-button id="category-nym" view="paneNym"
+        iconsrc="chrome://browser/content/nym/settings.svg"
+        data-l10n-id="nym-pane-title"/>
+      """
+            + anchor,
+        )
+
+    def preferences_script(text):
+        anchor = "const CONFIG_PANES = Object.freeze({"
+        return replace(
+            text,
+            anchor,
+            anchor
+            + """
+  nym: {
+    l10nId: "nym-pane-header",
+    iconSrc: "chrome://browser/content/nym/settings.svg",
+    groupIds: ["nymConnection", "nymModes", "nymUpdates"],
+    module: "chrome://browser/content/nym/settings.mjs",
+  },""",
+        )
+
+    edits[content + "preferences/preferences.xhtml"] = preferences_page
+    edits[content + "preferences/preferences.js"] = preferences_script

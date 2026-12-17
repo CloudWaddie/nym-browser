@@ -10,8 +10,15 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
       return;
     }
     if (name === "Nym:Subscribe") {
-      this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error }) => {
-        this.sendAsyncMessage("Nym:State", { phase, mode, error });
+      let initial = true;
+      this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error, authenticated }) => {
+        const win = this.browsingContext.topChromeWindow;
+        if (initial && phase === "connected" && browser === win?.gBrowser?.selectedBrowser &&
+            win.document.hasFocus() && !win.gURLBar.focused) {
+          win.gURLBar.focus();
+        }
+        initial = false;
+        this.sendAsyncMessage("Nym:State", { phase, mode, error, authenticated });
       });
       return;
     }
@@ -23,8 +30,6 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
       Nym.connect(data, win);
     } else if (name === "Nym:Disconnect") {
       Nym.disconnect();
-    } else if (name === "Nym:Browse") {
-      win.gURLBar.focus();
     }
   }
 

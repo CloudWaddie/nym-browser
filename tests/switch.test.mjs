@@ -4,11 +4,12 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../browser/Nym.sys.mjs", import.meta.url), "utf8");
-const win = { gBrowser: { selectedBrowser: { browsingContext: {} } } };
+const win = { document: { hasFocus: () => true }, gBrowser: { selectedBrowser: { browsingContext: {} } } };
 
 async function browser() {
   const clients = [];
   const addresses = [];
+  const prompts = [];
   const prefs = {
     clearUserPref() {},
     unlockPref() {},
@@ -22,6 +23,11 @@ async function browser() {
     Ci: {},
     Services: {
       prefs,
+      prompt: { promptPassword(_win, _title, _text, phrase) {
+        prompts.push(true);
+        phrase.value = Array(24).fill("fixture").join(" ");
+        return true;
+      } },
       dirsvc: { get: () => ({ parent: { path: "/browser" } }) },
       obs: { addObserver() {}, notifyObservers() {} },
     },
@@ -32,7 +38,10 @@ async function browser() {
       call({ arguments: args }) {
         const client = {
           mode: args.at(-1),
-          stdin: { close: () => { client.closed = true; } },
+          stdin: {
+            close: () => { client.closed = true; },
+            write: code => { client.received = code; },
+          },
           stdout: { readString: () => new Promise(resolve => {
             client.send = message => resolve(JSON.stringify(message) + "\n");
           }) },
@@ -46,15 +55,38 @@ async function browser() {
   const states = [];
   const controller = module.namespace.Nym;
   controller.subscribe(state => states.push(state));
-  return { controller, clients, addresses, states };
+  return { controller, clients, addresses, states, prompts };
 }
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+async function login(client) {
+  client.send({ account: true });
+  await tick();
+  assert.equal(client.received, Array(24).fill("fixture").join(" ") + "\n");
+  client.send({ authenticated: true });
+  await tick();
+}
+
+test("neither mode accepts a proxy before subscription authentication", async () => {
+  for (const mode of ["mixnet", "fast"]) {
+    const { controller, clients, addresses, states } = await browser();
+    const pending = controller.connect(mode, win);
+    await tick();
+    clients[0].send({ ready: "file:///tmp/nym-guest/socks" });
+    await tick();
+    assert.equal(addresses.at(-1), "file:///dev/null");
+    clients[0].send({ error: "subscription" });
+    await pending;
+    assert.equal(states.at(-1).authenticated, false);
+  }
+});
+
 test("a switch blocks traffic first and ignores late replies from the old route", async () => {
-  const { controller, clients, addresses, states } = await browser();
+  const { controller, clients, addresses, states, prompts } = await browser();
   const mix = controller.connect("mixnet", win);
   await tick();
+  await login(clients[0]);
   clients[0].send({ ready: "file:///tmp/nym-mix/socks" });
   await tick();
   assert.equal(addresses.at(-1), "file:///tmp/nym-mix/socks");
@@ -64,6 +96,8 @@ test("a switch blocks traffic first and ignores late replies from the old route"
   clients[0].send({ ready: "file:///tmp/nym-stale/socks" });
   await mix;
   assert.equal(addresses.at(-1), "file:///dev/null");
+  await login(clients[1]);
+  assert.equal(prompts.length, 1);
   clients[1].send({ ready: "file:///tmp/nym-fast/socks" });
   await tick();
   assert.equal(states.at(-1).mode, "fast");
@@ -75,4 +109,8 @@ test("a switch blocks traffic first and ignores late replies from the old route"
   await retry;
   assert.equal(states.at(-1).phase, "offline");
   assert.equal(addresses.at(-1), "file:///dev/null");
+  assert.equal(states.at(-1).authenticated, true);
+  controller.logout();
+  assert.equal(states.at(-1).authenticated, false);
+  assert.ok(!JSON.stringify(states).includes("fixture"));
 });

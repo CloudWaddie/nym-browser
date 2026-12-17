@@ -1,0 +1,147 @@
+import { Preferences } from "chrome://global/content/preferences/Preferences.mjs";
+import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
+
+const { Nym } = ChromeUtils.importESModule("resource://gre/modules/Nym.sys.mjs");
+let state;
+let mode;
+
+function connect() {
+  Nym.connect(mode, window.browsingContext.topChromeWindow);
+}
+
+Preferences.addSetting({
+  id: "nymStatus",
+  setup(emitChange) {
+    return Nym.subscribe(next => {
+      if (next.phase !== "offline" || next.mode !== state?.mode) {
+        mode = next.mode;
+      }
+      state = next;
+      emitChange();
+    });
+  },
+  getControlConfig(config) {
+    const { phase, error } = state;
+    const icons = { offline: "blocked", connecting: "loading", connected: "check-filled" };
+    config.iconSrc = `chrome://global/skin/icons/${error ? "warning" : icons[phase]}.svg`;
+    config.l10nId = error ? "nym-error" : `nym-${phase}`;
+    config.l10nArgs = { error: error || "" };
+    return config;
+  },
+});
+
+Preferences.addSetting({
+  id: "nymAction",
+  deps: ["nymStatus"],
+  getControlConfig(config) {
+    const actions = {
+      offline: state.authenticated ? "nym-connect" : "nym-login",
+      connecting: "nym-cancel",
+      connected: "nym-disconnect",
+    };
+    config.l10nId = actions[state.phase];
+    config.controlAttrs = { type: state.phase === "offline" ? "primary" : "default" };
+    return config;
+  },
+  onUserClick() {
+    if (state.phase === "offline") {
+      connect();
+    } else {
+      Nym.disconnect();
+    }
+  },
+});
+
+Preferences.addSetting({
+  id: "nymAccount",
+  deps: ["nymStatus"],
+  visible: () => state.authenticated,
+});
+
+Preferences.addSetting({
+  id: "nymLogout",
+  onUserClick: () => Nym.logout(),
+});
+
+Preferences.addSetting({
+  id: "nymMode",
+  deps: ["nymStatus"],
+  get: () => mode,
+  set(value) {
+    mode = value;
+    if (state.phase !== "offline") {
+      connect();
+    }
+  },
+});
+
+Preferences.addSetting({
+  id: "nymUpdateStatus",
+  deps: ["nymStatus"],
+  visible: () => !!state.update && state.update.status !== "unsupported",
+  getControlConfig(config) {
+    const { status, version } = state.update ?? {};
+    if (!status || status === "unsupported") {
+      return config;
+    }
+    config.l10nId = status === "available" && version != null
+      ? "nym-update-version" : `nym-update-${status}`;
+    config.l10nArgs = { version: String(version ?? "") };
+    return config;
+  },
+});
+
+Preferences.addSetting({
+  id: "nymUpdateAction",
+  deps: ["nymStatus"],
+  visible: () => !["staged", "staging"].includes(state.update?.status),
+  disabled: () => state.update?.status === "checking",
+  getControlConfig(config) {
+    config.l10nId = state.update?.status === "available" ? "nym-stage" : "nym-check";
+    return config;
+  },
+  onUserClick() {
+    Nym.update(state.update.status === "available" ? "stage" : "check");
+  },
+});
+
+SettingGroupManager.registerGroups({
+  nymConnection: {
+    l10nId: "nym-connection",
+    items: [
+      {
+        id: "nymStatus",
+        control: "moz-box-item",
+        controlAttrs: { "aria-live": "polite" },
+        items: [{ id: "nymAction", control: "moz-button", slot: "actions" }],
+      },
+      {
+        id: "nymAccount",
+        control: "moz-box-item",
+        l10nId: "nym-account",
+        items: [{ id: "nymLogout", control: "moz-button", slot: "actions", l10nId: "nym-logout" }],
+      },
+    ],
+  },
+  nymModes: {
+    l10nId: "nym-modes",
+    items: [{
+      id: "nymMode",
+      control: "moz-radio-group",
+      l10nId: "nym-mode",
+      options: [
+        { value: "mixnet", l10nId: "nym-mixnet" },
+        { value: "fast", l10nId: "nym-fast" },
+      ],
+    }],
+  },
+  nymUpdates: {
+    l10nId: "nym-updates",
+    items: [{
+      id: "nymUpdateStatus",
+      control: "moz-box-item",
+      controlAttrs: { "aria-live": "polite" },
+      items: [{ id: "nymUpdateAction", control: "moz-button", slot: "actions" }],
+    }],
+  },
+});
