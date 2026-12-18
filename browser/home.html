@@ -7,14 +7,16 @@
   <title>Log in</title>
   <link rel="icon" href="chrome://branding/content/icon32.png">
   <link rel="stylesheet" href="chrome://browser/content/nym/home.css">
+  <link rel="stylesheet" href="chrome://browser/content/nym/onboarding.css">
   <script defer src="chrome://browser/content/nym/home.js"></script>
 </head>
 <body>
-  <main id="home" hidden>
-    <h1><img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"> Browser</h1>
+  <main id="home" class="nym-scene" hidden>
+    <div class="nym-waves" aria-hidden="true"></div>
+    <h1 class="nym-brand"><img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"> Browser</h1>
     <p id="intro" role="status"></p>
     <p id="error" role="alert" hidden></p>
-    <button id="login">Log in with NymVPN</button>
+    <button id="login" class="nym-primary">Log in with NymVPN</button>
     <button id="fallback" hidden>Use Mixnet</button>
     <button id="disconnect" hidden>Cancel</button>
   </main>

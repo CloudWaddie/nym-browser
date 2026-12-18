@@ -368,6 +368,59 @@ test("mode changes cancel and drain old updates before using the new socket", as
   assert.equal(timers.size, 0);
 });
 
+function loginWindow() {
+  const global = {};
+  const { promise, resolve } = Promise.withResolvers();
+  const cancel = () => resolve(null);
+  const window = {
+    document: win.document,
+    gBrowser: { selectedBrowser: { browsingContext: { currentWindowGlobal: global } } },
+    NymLogin: { request: () => ({ promise, cancel }) },
+  };
+  return { window, resolve };
+}
+
+test("the browser login view sends the normalized code only to the waiting helper", async () => {
+  const { controller, clients, states, prompts, addresses } = await browser();
+  const { window, resolve } = loginWindow();
+  const pending = controller.connect("mixnet", window);
+  await tick();
+  assert.equal(states.at(-1).awaitingCode, true);
+  clients[0].send({ account: true });
+  await tick();
+  assert.equal(clients[0].received, undefined);
+  assert.equal(addresses.at(-1), "file:///dev/null");
+  resolve(Array(24).fill("fixture").join("  \n"));
+  await tick();
+  assert.equal(clients[0].received, Array(24).fill("fixture").join(" ") + "\n");
+  assert.equal(prompts.length, 0);
+  assert.ok(!states.at(-1).awaitingCode);
+  assert.equal(states.at(-1).authenticated, false);
+  clients[0].send({ error: "invalid" });
+  await pending;
+  assert.equal(states.at(-1).phase, "offline");
+  assert.ok(!JSON.stringify(states).includes("fixture"));
+});
+
+test("cancel, disconnect and navigation discard pending login input", async () => {
+  for (const action of ["cancel", "disconnect", "navigate", "invalid"]) {
+    const { controller, clients, states } = await browser();
+    const { window, resolve } = loginWindow();
+    const pending = controller.connect("fast", window);
+    await tick();
+    clients[0].send({ account: true });
+    await tick();
+    if (action === "disconnect") controller.disconnect();
+    if (action === "navigate") window.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal = {};
+    resolve(action === "cancel" ? null : Array(action === "invalid" ? 23 : 24).fill("fixture").join(" "));
+    await pending;
+    assert.equal(clients[0].received, undefined);
+    assert.equal(clients[0].closed, true);
+    assert.equal(states.at(-1).phase, "offline");
+    assert.equal(states.at(-1).authenticated, false);
+  }
+});
+
 test("neither mode accepts a proxy before subscription authentication", async () => {
   for (const mode of ["mixnet", "fast"]) {
     const { controller, clients, addresses, states } = await browser();

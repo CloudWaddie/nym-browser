@@ -1,0 +1,21 @@
+<html:template id="nym-login-template">
+  <html:dialog class="nym-scene" id="nym-signin" aria-labelledby="nym-login-label"
+               aria-describedby="nym-login-note">
+    <html:div class="nym-waves" aria-hidden="true"/>
+    <html:div class="nym-login-body">
+      <html:div class="nym-brand"><html:img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"/>Browser</html:div>
+      <html:div class="nym-code-label">
+        <html:label id="nym-login-label" for="nym-code">NymVPN access code</html:label>
+        <html:span id="nym-count" role="status">0 / 24 words</html:span>
+      </html:div>
+      <html:input id="nym-code" type="password" autocomplete="off" spellcheck="false"
+                  autocapitalize="off" maxlength="512" dir="ltr" autofocus="autofocus"
+                  aria-describedby="nym-code-error nym-login-note" placeholder="Type or paste your 24 words"/>
+      <html:div id="nym-meter" aria-hidden="true"/>
+      <html:p id="nym-code-error" role="alert"/>
+      <html:button id="nym-submit" class="nym-primary" type="button">Log in and connect</html:button>
+      <html:p id="nym-login-note">This registers your browser as a device. Your code stays in memory until you log out or quit.</html:p>
+      <html:button id="nym-back-login" type="button">Back</html:button>
+    </html:div>
+  </html:dialog>
+</html:template>

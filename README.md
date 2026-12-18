@@ -46,15 +46,16 @@ See [release verification](docs/updates.md#first-installation) for downloads.
 
 ## Connect
 
-Select **Log in with NymVPN** and enter your 24-word access code in the
-browser prompt. The first login registers a device on your subscription.
+Select **Log in with NymVPN**, type or paste your 24-word access code into
+the browser's sign-in screen, then select **Log in and connect**. The
+first login registers a device on your subscription.
 The code stays in memory for the session. **Disconnect** blocks browsing
 but keeps you logged in. **Settings → Nym → Log out** ends the session.
 Logging out does not remove the device from your NymVPN account.
 
 <p>
-  <img src="docs/media/login.png" alt="New tab with the Log in with NymVPN button" width="49%">
-  <img src="docs/media/route.png" alt="Route panel beside the address bar showing a simulated five-hop Mixnet route" width="49%">
+  <img src="docs/media/welcome.png" alt="Nym Browser welcome screen with the Log in with NymVPN button" width="49%">
+  <img src="docs/media/login.png" alt="Sign-in screen with a masked example code and all 24 words counted" width="49%">
 </p>
 
 | Mode | Route |
@@ -81,7 +82,10 @@ Fast remember separate choices.
 
 Right-click either gateway in a connected route to copy its identity key.
 
-<img src="docs/media/countries.png" alt="Entry country picker with the Netherlands selected, Automatic and a searchable list of eligible countries" width="440">
+<p>
+  <img src="docs/media/route.png" alt="Route panel beside the address bar showing a simulated five-hop Mixnet route" width="49%" align="top">
+  <img src="docs/media/countries.png" alt="Entry country picker with the Netherlands selected, Automatic and a searchable list of eligible countries" width="49%" align="top">
+</p>
 
 The list uses NymVPN's gateway directory and filters out incompatible
 pairs. You can use the same country twice when two distinct gateways
