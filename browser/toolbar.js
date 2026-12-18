@@ -190,7 +190,8 @@ window.addEventListener("load", () => {
     el("disconnect").hidden = !busy && !online;
     el("disconnect").label = busy ? "Cancel" : "Disconnect";
     if (error && document.hasFocus() && panel.state === "closed" &&
-        !["about:home", "about:newtab", "about:privatebrowsing", "about:mullvad-browser"].includes(gBrowser.currentURI.spec)) {
+        !["about:home", "about:newtab", "about:privatebrowsing", "about:mullvad-browser",
+          "about:preferences#nym"].includes(gBrowser.currentURI.spec)) {
       toggle();
     }
   });

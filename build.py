@@ -215,6 +215,7 @@ def overlay(app, platform):
     files = {
         BRAND + "about-logo.svg": icon,
         BRAND + "about-wordmark.svg": (UI / "wordmark.svg").read_bytes(),
+        "chrome/browser/skin/classic/browser/sidebar/firefox.svg": icon,
         "chrome/devtools/skin/images/aboutdebugging-mullvadbrowser-logo.svg": icon,
     }
     for size in (16, 32, 48, 64, 128, 192, 256, 384):

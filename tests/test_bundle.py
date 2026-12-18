@@ -57,6 +57,10 @@ class BundleTests(unittest.TestCase):
                 ),
                 browser.read("chrome/browser/content/branding/about-logo.svg"),
             )
+            self.assertEqual(
+                browser.read("chrome/browser/skin/classic/browser/sidebar/firefox.svg"),
+                browser.read("chrome/browser/content/branding/about-logo.svg"),
+            )
             self.assertIn(
                 b'pref("browser.startup.homepage", "about:home")',
                 browser.read("defaults/preferences/000-mullvad-browser.js"),
