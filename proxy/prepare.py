@@ -38,9 +38,21 @@ def prepare(download, cache):
             "value.psk.as_ref().map": "Some(&value.psk).map",
         },
     )
-    for crate in ("socks", "relay"):
+    for crate in ("socks", "relay", "sqlx-macros", "smoltcp"):
         with tarfile.open(download(crate)) as source:
             source.extractall(cache, filter="data")
+    adapt(
+        cache / "sqlx-macros-core-0.9.1/src/query/mod.rs",
+        {
+            "database_url_parsed: database_url.parse()?,": (
+                'database_url_parsed: database_url.replacen("sqlite://", "sqlite:", 1).parse()?,'
+            ),
+        },
+    )
+    adapt(
+        cache / "smoltcp-0.13.1/Cargo.toml",
+        {'    "phy-raw_socket",\n    "phy-tuntap_interface",\n': ""},
+    )
     socks = cache / "nym-socks5-client-core-4.0.0/src/socks"
     relay = cache / "nym-socks5-proxy-helpers-4.0.0/src/proxy_runner"
     for module in (socks, relay):

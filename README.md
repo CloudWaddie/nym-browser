@@ -115,7 +115,9 @@ comparison using the commits in [upstream.json](upstream.json).
   propose pin changes for review. Nym SDK versions are locked separately in
   [proxy/Cargo.lock](proxy/Cargo.lock). The [build adapters](proxy/prepare.py)
   align the NymVPN account crates with the SDK and replace the SDK's local TCP
-  listener with a private socket or pipe.
+  listener with a private socket or pipe. They also disable smoltcp's
+  unused TUN and raw-socket backends and keep SQLx from treating a
+  Windows drive letter as a port when checking SQLite queries.
 * [Build and release Nym Browser](.github/workflows/release.yml) runs manually
   from Actions. It produces an unsigned build by default. See the
   [release setup](docs/updates.md#github-actions) before enabling publication.
