@@ -94,7 +94,7 @@
   padding: 4px 18px;
   border-bottom: 1px solid var(--nym-line);
 }
-#nym-scope, #nym-selection, .nym-city, .nym-role, #nym-hint {
+#nym-selection, .nym-city, .nym-role, #nym-hint {
   color: var(--nym-muted);
   font-size: .92em;
 }

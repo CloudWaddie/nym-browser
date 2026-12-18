@@ -3,7 +3,6 @@
   <html:div id="nym-route-info" role="document" tabindex="0">
     <html:div id="nym-heading" role="status">
       <html:strong id="nym-status"/>
-      <html:span id="nym-scope"/>
     </html:div>
     <html:ol id="nym-path" hidden="hidden">
       <html:li id="nym-start">This browser</html:li>
