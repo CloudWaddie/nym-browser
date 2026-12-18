@@ -10,6 +10,25 @@ function connect() {
 }
 
 Preferences.addSetting({
+  id: "nymOptions",
+  setup(emitChange) {
+    const changed = () => emitChange();
+    Services.prefs.addObserver("nym.mixnet.options", changed);
+    return () => Services.prefs.removeObserver("nym.mixnet.options", changed);
+  },
+  getControlConfig(config) {
+    try {
+      const count = Object.keys(Nym.options).length;
+      config.l10nId = count ? "nym-custom-options" : "nym-options";
+      config.l10nArgs = { count };
+    } catch {
+      config.l10nId = "nym-invalid-options";
+    }
+    return config;
+  },
+});
+
+Preferences.addSetting({
   id: "nymStatus",
   setup(emitChange) {
     return Nym.subscribe(next => {
@@ -76,14 +95,17 @@ Preferences.addSetting({
 });
 
 Preferences.addSetting({
+  id: "nymAdvanced",
+  onUserClick() {
+    gSubDialog.open("chrome://browser/content/nym/advanced.xhtml");
+  },
+});
+
+Preferences.addSetting({
   id: "nymUpdateStatus",
   deps: ["nymStatus"],
-  visible: () => !!state.update && state.update.status !== "unsupported",
   getControlConfig(config) {
-    const { status, version } = state.update ?? {};
-    if (!status || status === "unsupported") {
-      return config;
-    }
+    const { status, version } = state.update;
     config.l10nId = status === "available" && version != null
       ? "nym-update-version" : `nym-update-${status}`;
     config.l10nArgs = { version: String(version ?? "") };
@@ -94,10 +116,10 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "nymUpdateAction",
   deps: ["nymStatus"],
-  visible: () => !["staged", "staging"].includes(state.update?.status),
-  disabled: () => state.update?.status === "checking",
+  visible: () => state.phase === "connected" && !["staged", "staging", "unsupported"].includes(state.update.status),
+  disabled: () => state.update.status === "checking",
   getControlConfig(config) {
-    config.l10nId = state.update?.status === "available" ? "nym-stage" : "nym-check";
+    config.l10nId = state.update.status === "available" ? "nym-stage" : "nym-check";
     return config;
   },
   onUserClick() {
@@ -133,6 +155,10 @@ SettingGroupManager.registerGroups({
         { value: "mixnet", l10nId: "nym-mixnet" },
         { value: "fast", l10nId: "nym-fast" },
       ],
+    }, {
+      id: "nymOptions",
+      control: "moz-box-item",
+      items: [{ id: "nymAdvanced", control: "moz-button", slot: "actions", l10nId: "nym-advanced" }],
     }],
   },
   nymUpdates: {

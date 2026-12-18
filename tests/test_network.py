@@ -42,6 +42,44 @@ class MixnetTests(unittest.TestCase):
             mixnet.pick_route(nodes, self.gateways), ("entry", "key.key@exit", "AU")
         )
 
+    def test_gateway_filters_do_not_override_directory_checks(self):
+        nodes = [node("entry"), node("insecure", tls=False), node("exit", exit=True)]
+        gateways = [
+            dict(
+                row,
+                location={
+                    "two_letter_iso_country_code": "SE"
+                    if row["identity_key"] == "exit"
+                    else "AU"
+                },
+            )
+            for row in self.gateways
+        ]
+        options = {
+            "route.entry_country": "AU",
+            "route.exit_country": "SE",
+            "route.entry_id": "entry",
+            "route.exit_id": "exit",
+        }
+        self.assertEqual(
+            mixnet.pick_route(nodes, gateways, options)[:2], ("entry", "key.key@exit")
+        )
+        for name, value in [
+            ("route.entry_country", "SE"),
+            ("route.exit_country", "AU"),
+            ("route.entry_id", "insecure"),
+            ("route.exit_id", "missing"),
+        ]:
+            with self.assertRaises(IndexError):
+                mixnet.pick_route(nodes, gateways, {**options, name: value})
+
+    def test_entry_pin_does_not_collide_with_random_exit(self):
+        nodes = [node("entry", exit=True), node("exit", exit=True)]
+        self.assertEqual(
+            mixnet.pick_route(nodes, self.gateways, {"route.entry_id": "entry"})[:2],
+            ("entry", "key.key@exit"),
+        )
+
     def test_route_labels_follow_gateway_identity(self):
         gateways = [
             {

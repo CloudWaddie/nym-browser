@@ -1,20 +1,19 @@
 # Nym Browser
 
 Nym Browser routes browser traffic through the [Nym network](https://nym.com/)
-without changing how other applications connect. It uses the Linux x86-64
-build of Mullvad Browser, with a native Firefox settings pane, route inspector
+without changing how other applications connect. The Linux x86-64 browser
+uses a hardened Firefox base, a native settings pane, a route inspector
 and a private SOCKS proxy. It does not connect to Tor.
 
-This is an independent development build, not a release from Nym, Mullvad or
-the Tor Project. It has not been audited. Both modes require an active
+This is an independent development build, not an official Nym release.
+It has not been audited. Both modes require an active
 NymVPN subscription. End-to-end testing with a paid account is still pending.
 
 ## Build and run
 
 Use a regular Linux account with Python 3.12 or later at `/usr/bin/python3`,
 [uv](https://docs.astral.sh/uv/), stable [Rust](https://rustup.rs/), a C/C++
-toolchain, CMake, pkg-config, Cairo and the desktop libraries needed by
-[Mullvad Browser](https://mullvad.net/en/download/browser/linux).
+toolchain, CMake, pkg-config, Cairo and the desktop libraries needed by Firefox.
 
 ```sh
 uv run build.py
@@ -36,17 +35,36 @@ Logging out does not remove the device from your NymVPN account.
 
 | Mode | Route |
 | --- | --- |
-| Mixnet | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
+| Mixnet (defaults) | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
 | Fast | Two WireGuard gateways. The `nym-smoldvpn` userspace stack handles TCP and DNS inside the tunnel. |
 
 Switch modes in the toolbar or at `about:preferences#nym`. The route icon
-beside the site lock shows the current gateways. On internal pages, use the
-Nym toolbar button instead. The intermediate mix nodes vary by packet.
+to the left of the address bar shows the current gateways on every tab.
+By default, the mix nodes vary by packet.
 Randomized timing and padding do not make the connection a constant-rate
 stream or make every packet on the wire the same size.
 
 All tabs and windows share one route. Switching does not clear cookies,
 site data or logins. Use HTTPS: exit operators can read unencrypted traffic.
+
+## Advanced Mixnet settings
+
+Open **Settings → Nym → Mixnet settings → Advanced** to choose entry and
+exit countries or pin gateway identities. A pinned gateway must satisfy the
+country, role and health checks. If no pair matches, browsing stays blocked.
+
+You can also tune packet sizes, timing, cover traffic, route selection,
+directory refreshes, delivery retries and anonymous reply blocks. The
+[option list](proxy/options.json) defines the defaults and limits shared
+by the dialog and the Rust helper. Changes are saved in the Firefox profile
+and reconnect an active Mixnet session. Fast is unaffected.
+
+Nonstandard timing and padding can make traffic easier to distinguish.
+Disabling mix nodes sends data between gateways without mixing. Turning
+off anonymous replies reveals your Mixnet address to the exit. To undo a
+change, use **Modified only** and reset that field, or select **Restore
+defaults** and save. The subscription check, TLS entry, private listener
+and block on direct browsing cannot be disabled here.
 
 ## Network and storage
 
@@ -80,7 +98,8 @@ comparison using the commits in [upstream.json](upstream.json).
   align the NymVPN account crates with the SDK and replace the SDK's local TCP
   listener with a Unix socket.
 * [Signed releases](docs/updates.md) check for updates through a verified
-  Nym route. Downloads require confirmation and install at the next launch.
+  Nym route. Click **Download** in the browser notification to install the
+  verified update at the next launch. Dismiss it to keep browsing.
   Local builds are unsigned: update the checkout and rebuild instead.
 
 Run the following after building:

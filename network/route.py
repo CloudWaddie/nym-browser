@@ -54,7 +54,7 @@ async def message(client):
     return data
 
 
-async def establish(client, path, mode):
+async def establish(client, path, mode, options=None):
     if (await message(client)).get("authenticated") is not True:
         raise RuntimeError("invalid")
     report(authenticated=True)
@@ -63,9 +63,12 @@ async def establish(client, path, mode):
             asyncio.to_thread(directory, GATEWAYS),
             asyncio.to_thread(directory, DIRECTORY),
         )
-        entry, provider, _ = pick_route(
-            [row["description"] for row in nodes["data"]], gateways
-        )
+        try:
+            entry, provider, _ = pick_route(
+                [row["description"] for row in nodes["data"]], gateways, options
+            )
+        except IndexError as exc:
+            raise RuntimeError("no_pair") from exc
         client.stdin.write(f"{entry} {provider}\n".encode())
         await client.stdin.drain()
     else:
@@ -85,8 +88,12 @@ async def establish(client, path, mode):
     return {role: gateway_info(gateways, route[role]) for role in ("entry", "exit")}
 
 
-async def run(mode, control):
+async def run(mode, control, custom=False):
     report(account=True)
+    options = json.loads(await control.readline()) if custom else {}
+    if not isinstance(options, dict):
+        report(error="settings")
+        return
     code = await control.readline()
     if not code.endswith(b"\n") or len(code.split()) != 24:
         raise RuntimeError("invalid")
@@ -101,10 +108,23 @@ async def run(mode, control):
             stderr=asyncio.subprocess.DEVNULL,
         )
         try:
+            if mode == "mixnet":
+                client.stdin.write(
+                    json.dumps(options, allow_nan=False).encode() + b"\n"
+                )
             client.stdin.write(code)
             await client.stdin.drain()
             del code
-            endpoints = await asyncio.wait_for(establish(client, path, mode), 240)
+            timeout = 240
+            for wait, period in (
+                ("wait_for_gateway", "max_startup_gateway_waiting_period"),
+                ("wait_for_initial_topology", "max_startup_network_waiting_period"),
+            ):
+                if options.get("client." + wait):
+                    timeout += min(7200, int(options.get("topology." + period, 4200)))
+            endpoints = await asyncio.wait_for(
+                establish(client, path, mode, options), timeout
+            )
             report(ready=path.as_uri(), endpoints=endpoints)
             await message(client)
             raise ConnectionError
@@ -114,13 +134,13 @@ async def run(mode, control):
             await client.wait()
 
 
-async def main(mode):
+async def main(mode, custom):
     loop = asyncio.get_running_loop()
     control = asyncio.StreamReader()
     await loop.connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(control), sys.stdin
     )
-    task = asyncio.create_task(run(mode, control))
+    task = asyncio.create_task(run(mode, control, custom))
     loop.add_signal_handler(signal.SIGTERM, task.cancel)
     try:
         while not task.done():
@@ -139,6 +159,6 @@ async def main(mode):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1:] not in (["mixnet"], ["fast"]):
+    if sys.argv[1:] not in (["mixnet"], ["fast"], ["--settings", "mixnet"]):
         sys.exit(2)
-    asyncio.run(main(sys.argv[1]))
+    asyncio.run(main(sys.argv[-1], len(sys.argv) == 3))

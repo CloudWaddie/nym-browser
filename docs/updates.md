@@ -1,9 +1,9 @@
 # Signed Nym Browser releases (Linux x86-64)
 
 `uv run build.py` produces an **unsigned development directory**. It has no
-release key and does not check for updates. Only an independently verified
-Nym release should be used to bootstrap automatic checks. There is no stock
-browser update path, key override or unsigned update option.
+release key and does not check for or install updates. Only an independently
+verified Nym release should be used to bootstrap automatic checks. There
+is no stock browser update path, key override or unsigned update option.
 
 ## Maintainer: create a release
 
@@ -89,15 +89,26 @@ directory is replaceable. Keep it in a trusted writable parent directory,
 not in a shared writable location. Keep the profile and all personal files
 outside the bundle. Allow space for both a compressed and extracted copy.
 
-* After the browser verifies its Nym route, `update.py check` uses only that
-  route's private Unix SOCKS socket, with remote DNS and HTTPS-only redirects.
-  It requests the manifest and signature from
+* After the browser verifies a Mixnet or Fast route, it runs `update.py check`
+  automatically. It uses only that route's private Unix SOCKS socket, with
+  remote DNS and HTTPS-only redirects. It gets the manifest and signature from
   `https://github.com/CloudWaddie/nym-browser/releases/latest/download/`.
-  Like any request through Nym, the destination and timing may be observable
-  at the exit. A failed check never falls back to a direct connection.
-* Only user-initiated `stage` fetches a full archive. It checks fresh signed
-  metadata first and stages only a newer version matching the signed size
-  and digest. Interrupted `.nym-download` data is removed on the next run.
+  The exit may observe the destination, timing and traffic volume. Downloads
+  use Nym bandwidth. A failed check never falls back to a direct connection.
+* While connected, the browser checks every six hours, or after 15 minutes
+  if a check or download fails. **Settings → Nym → Check for updates**
+  runs the same check immediately. Disconnecting or switching modes cancels
+  the old route's timer and any in-flight check or download. The browser
+  checks again when it verifies the next route.
+* When a newer signed release is available, the browser notifies you.
+  Select **Download** in the notification or **Download update** in **Settings → Nym**
+  to run `update.py stage`. Only this action downloads the archive. It
+  rechecks signed metadata and stages only a newer release matching the
+  signed size and digest. Interrupted `.nym-download` data is removed on
+  the next run. Downloads never start or retry without your click.
+* Once an update is ready, checks stop and Settings shows the new release
+  number. Quit and reopen the browser using `./nym-browser` to install it.
+  The browser never restarts itself.
 * The launcher locks the signed bundle for the browser's lifetime and runs
   `update.py apply` before entering `Browser/`. Updater operations separately
   lock `release.json`. Apply is offline: it rechecks the `.nym-update`

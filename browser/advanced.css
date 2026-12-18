@@ -1,0 +1,45 @@
+window { width: 54em; }
+main { min-width: 0; font: inherit; }
+#warning { margin: 0 0 12px; line-height: 1.5; }
+#search { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+#filter { flex: 1; margin: 0; }
+#search label { display: flex; align-items: center; gap: 6px; }
+#editor { display: grid; grid-template-columns: 12em minmax(0, 1fr); border-block: 1px solid var(--border-color); }
+#sections { border-inline-end: 1px solid var(--border-color); padding: 12px 12px 12px 0; }
+#sections button {
+  display: block;
+  text-align: start;
+  color: inherit;
+  background: none;
+  margin: 2px 0;
+  padding: 9px 10px;
+  width: 100%;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+}
+#sections button:hover { background: var(--button-background-color-hover); }
+#sections button[aria-current] {
+  background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent);
+  color: var(--link-color);
+  font-weight: 600;
+}
+#fields { box-sizing: border-box; height: 32em; min-width: 0; overflow: auto; padding: 16px 8px 16px 20px; }
+#fields p { margin: 0 0 12px; color: var(--text-color-deemphasized); line-height: 1.45; }
+#fields .row:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+#fields label { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 43px; flex: 1; }
+#fields .dependent { margin-inline-start: 22px; }
+#fields .reset { padding: 3px 7px; margin: 0; min-width: 0; font-size: .9em; }
+#fields .row[data-changed] span { font-weight: 600; }
+#fields small { width: 1.6em; }
+#fields h3 { margin: 12px 0; }
+#fields #empty { margin: 20px 0; }
+#fields label span { flex: 1; }
+#fields input, #fields select { margin: 0; font: inherit; }
+#fields input[type=number] { width: 8.5em; }
+#fields select { max-width: 15em; }
+#fields .identity { align-items: stretch; flex-direction: column; gap: 4px; margin-block: 10px; }
+#fields input[type=text] { font: 13px monospace; padding: 7px; }
+#fields label:has(:disabled) { opacity: .55; }
+#message { min-height: 1.4em; margin: 10px 0 0; color: var(--text-color-error); }
+#warning[data-reduced] { color: light-dark(#955500, #ffbb94); }

@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?csp default-src chrome:; style-src chrome: 'unsafe-inline'; ?>
+<window type="child" title="Advanced Mixnet settings"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <dialog id="mixnet" buttons="accept,cancel,extra1"
+          buttonlabelaccept="Save changes" buttonlabelextra1="Restore defaults">
+    <linkset>
+      <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
+      <html:link rel="stylesheet" href="chrome://browser/skin/preferences/preferences.css"/>
+      <html:link rel="stylesheet" href="chrome://browser/content/nym/settings.css"/>
+      <html:link rel="stylesheet" href="chrome://browser/content/nym/advanced.css"/>
+    </linkset>
+    <script src="chrome://browser/content/nym/options.js"/>
+    <script src="chrome://browser/content/nym/advanced.js"/>
+    <html:main>
+      <html:p id="warning" aria-live="polite"/>
+      <html:div id="search">
+        <html:input id="filter" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off"/>
+        <html:label><html:input type="checkbox" id="modified"/> Modified only</html:label>
+      </html:div>
+      <html:div id="editor">
+        <html:nav id="sections" aria-label="Mixnet settings"/>
+        <html:section id="fields" aria-label="Options"/>
+      </html:div>
+      <html:p id="message" role="alert"/>
+    </html:main>
+  </dialog>
+</window>

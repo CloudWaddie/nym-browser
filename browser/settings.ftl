@@ -39,15 +39,32 @@ nym-mode =
     .aria-label = { nym-modes.label }
 nym-mixnet =
     .label = Mixnet
-    .description = Adds cover traffic to make your activity harder to trace.
+    .description = Five hops with cover traffic by default. Higher latency.
 nym-fast =
     .label = Fast
-    .description = Uses a shorter route for faster browsing.
+    .description = Connects through two WireGuard gateways.
+nym-advanced =
+    .label = Advanced…
+nym-options =
+    .label = Mixnet settings
+    .description = Default settings
+nym-custom-options =
+    .label = Mixnet settings
+    .description =
+        { $count ->
+            [one] One custom setting
+           *[other] { $count } custom settings
+        }
+nym-invalid-options =
+    .label = Mixnet settings
+    .description = Restore defaults to repair saved settings.
 
 nym-updates =
     .label = Nym Browser updates
+nym-update-unsupported =
+    .label = Automatic updates aren’t available for this build.
 nym-update-idle =
-    .label = Check for signed updates to Nym Browser.
+    .label = Connect to Nym to check for updates automatically.
 nym-update-checking =
     .label = Checking for updates…
 nym-update-current =
@@ -59,9 +76,9 @@ nym-update-version =
 nym-update-staging =
     .label = Downloading and verifying the update…
 nym-update-staged =
-    .label = Restart Nym Browser to apply the update.
+    .label = Version { $version } is ready. Quit and reopen Nym Browser to install it.
 nym-update-error =
-    .label = The update failed. Try again.
+    .label = The update failed. Nym Browser will check again in 15 minutes.
 nym-check =
     .label = Check for updates
 nym-stage =
