@@ -193,7 +193,12 @@ def browser_window(text):
     text = replace(
         text,
         "</head>",
-        '<link rel="stylesheet" href="chrome://browser/content/nym/toolbar.css" />\n</head>',
+        '<link rel="stylesheet" href="chrome://browser/content/nym/toolbar.css" />\n'
+        '<link rel="stylesheet" href="chrome://browser/content/nym/onboarding.css" />\n'
+        '<script src="chrome://browser/content/nym/login.js"></script>\n</head>',
+    )
+    text = replace(
+        text, "</html:body>", (UI / "login.xml").read_text() + "</html:body>"
     )
     popup = '<popupset id="mainPopupSet">'
     text = replace(text, popup, popup + (UI / "route-panel.xml").read_text())
@@ -299,7 +304,14 @@ def overlay(app, platform):
     files[CONTENT + "mullvad-browser/aboutMullvadBrowser.html"] = (
         UI / "home.html"
     ).read_bytes()
-    for name in ("toolbar.js", "toolbar.css", "home.js", "home.css"):
+    for name in (
+        "toolbar.js",
+        "toolbar.css",
+        "home.js",
+        "home.css",
+        "login.js",
+        "onboarding.css",
+    ):
         files[CONTENT + "nym/" + name] = (UI / name).read_bytes()
     edits = {
         CONTENT + "browser.xhtml": browser_window,

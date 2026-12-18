@@ -108,6 +108,7 @@ class NymConnection {
   }
 
   #stop(session) {
+    session?.login?.cancel();
     if (session?.proc && !session.closed) {
       session.closed = true;
       clearTimeout(session.updateTimer);
@@ -279,7 +280,7 @@ class NymConnection {
         session.error = "settings";
         return;
       }
-      this.#publish("connecting", { mode });
+      this.#publish("connecting", { mode, awaitingCode: !this.#code });
       const origin = win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal;
       const options = profile ? ["--settings", mode] : [mode];
       const proc = await Subprocess.call({
@@ -314,26 +315,37 @@ class NymConnection {
               this.disconnect();
               return;
             }
-            const phrase = { value: "" };
-            const accepted = Services.prompt.promptPassword(
-              win, "Log in to NymVPN",
-              "Enter your 24-word access code. This registers the browser as a device. Your code is kept in memory until you log out or quit.",
-              phrase, null, {}
-            );
+            let phrase;
+            if (win.NymLogin) {
+              session.login = win.NymLogin.request();
+              phrase = await session.login.promise;
+              delete session.login;
+            } else {
+              const result = { value: "" };
+              const accepted = Services.prompt.promptPassword(
+                win, "Log in to NymVPN",
+                "Enter your 24-word access code. This registers the browser as a device. Your code is kept in memory until you log out or quit.",
+                result, null, {}
+              );
+              phrase = accepted ? result.value : null;
+            }
             if (session !== this.#session) {
               return;
             }
-            if (!accepted) {
+            if (phrase === null || win.closed || !win.document.hasFocus() ||
+                win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal !== origin) {
               this.disconnect();
               return;
             }
-            const code = phrase.value.trim().replace(/\s+/g, " ");
-            phrase.value = "";
+            const code = phrase.trim().replace(/\s+/g, " ");
+            phrase = "";
             if (!/^[a-z]+(?: [a-z]+){23}$/.test(code)) {
               session.error = "invalid";
               return;
             }
             session.code = code;
+            this.#publish("connecting", { mode });
+            win.NymLogin?.follow?.(this, mode);
             await proc.stdin.write(profile + code + "\n");
           } else if (message.authenticated && (session.code || this.#code)) {
             this.#code = session.code || this.#code;
@@ -362,7 +374,8 @@ class NymConnection {
         }
         this.#session = null;
         this.#route(blocked);
-        this.#publish("offline", { error: errors[session.error] || errors.unavailable });
+        const errorKind = Object.hasOwn(errors, session.error) ? session.error : "unavailable";
+        this.#publish("offline", { error: errors[errorKind], errorKind });
       }
     }
   }

@@ -11,14 +11,14 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
     }
     if (name === "Nym:Subscribe") {
       let initial = true;
-      this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error, authenticated }) => {
+      this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error, authenticated, awaitingCode }) => {
         const win = this.browsingContext.topChromeWindow;
         if (initial && phase === "connected" && browser === win?.gBrowser?.selectedBrowser &&
             win.document.hasFocus() && !win.gURLBar.focused) {
           win.gURLBar.focus();
         }
         initial = false;
-        this.sendAsyncMessage("Nym:State", { phase, mode, error, authenticated });
+        this.sendAsyncMessage("Nym:State", { phase, mode, error, authenticated, awaitingCode });
       });
       return;
     }
@@ -30,6 +30,10 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
       Nym.connect(data, win);
     } else if (name === "Nym:Disconnect") {
       Nym.disconnect();
+    } else if (name === "Nym:NewTab" && win.document.hasFocus()) {
+      if (data === "search") win.gURLBar.select();
+      if (data === "route") win.document.getElementById("nym-route").doCommand();
+      if (data === "settings") win.openPreferences("paneNym");
     }
   }
 

@@ -1,7 +1,3 @@
-@font-face {
-  font-family: Space;
-  src: url("chrome://browser/content/nym/space-grotesk.ttf");
-}
 :root { color-scheme: dark; background: #161819; color: #f7faf8; font: 15px Arimo, sans-serif; }
 body {
   display: grid;
@@ -13,16 +9,6 @@ body {
   text-align: center;
 }
 main { width: min(100%, 330px); }
-h1 {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .27em;
-  font: 500 clamp(30px, 8vw, 42px)/1 Space, sans-serif;
-  letter-spacing: -.045em;
-  margin: 0 0 22px;
-}
-h1 img { height: .72em; filter: brightness(0) invert(1); }
 p { color: #b8bbbd; margin: 0 0 28px; line-height: 1.45; }
 #error { color: #ffbb94; font-size: 14px; }
 button {
@@ -38,6 +24,85 @@ button {
 }
 button:hover { background: #373b3e; }
 button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
-#login { color: #0b2114; font-weight: bold; background: #5bf0a0; }
-#login:hover { background: #78f6b4; }
 #fallback { margin-top: 10px; }
+body:has(#start:not([hidden])) {
+  background: #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
+  padding-bottom: max(32px, 22vh);
+}
+#start { width: min(100%, 560px); }
+#start .nym-brand {
+  font-size: clamp(32px, 6vw, 52px);
+  margin-bottom: 32px;
+}
+#search {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px;
+  min-height: 54px;
+  border-radius: 16px;
+  border: 1px solid #ddfff638;
+  box-shadow: 0 6px 30px #0003;
+  color: #d0dcd9;
+  background: #152529e8;
+  text-align: start;
+  font-size: 16px;
+  cursor: text;
+}
+#search:hover { border-color: #bcffe57d; background: #1a3034; }
+#search::before, #route::after, #settings::before {
+  content: "";
+  display: block;
+  width: 19px;
+  height: 19px;
+  background: currentColor;
+  mask: url("chrome://global/skin/icons/search-glass.svg") center / contain no-repeat;
+}
+#route {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  gap: 9px;
+  margin-top: 16px;
+  min-height: 34px;
+  font-size: 14px;
+  background: #08171b82;
+  border-radius: 24px;
+  padding: 8px 13px;
+}
+#route::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: #63f7ab;
+  box-shadow: 0 0 9px #35ff99a8;
+  border-radius: 50%;
+}
+#route::after {
+  width: 13px;
+  height: 13px;
+  mask-image: url("chrome://global/skin/icons/arrow-left.svg");
+  transform: rotate(180deg);
+}
+#settings {
+  position: absolute;
+  top: 16px;
+  inset-inline-end: 16px;
+  width: 40px;
+  min-height: 40px;
+  padding: 10px;
+  background: transparent;
+  color: #e4fff1bf;
+}
+#settings::before { mask-image: url("chrome://global/skin/icons/settings.svg"); }
+#route:hover, #settings:hover { background: #0b1a20df; color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  #start:not([hidden]) > :not(#settings) { animation: nym-arrive .5s cubic-bezier(.2,.8,.2,1) backwards; }
+  #start:not([hidden]) #search { animation-delay: .05s; }
+  #start:not([hidden]) #route { animation-delay: .1s; }
+}
+@media (max-height: 440px) {
+  body:has(#start:not([hidden])) { padding-block: 42px 16px; }
+  #start .nym-brand { margin-bottom: 18px; }
+}
