@@ -39,7 +39,7 @@ class UpdateTests(unittest.TestCase):
         self.root = self.work / "nym-browser"
         self.assets = self.work / "latest"
 
-    def package(self, version, output):
+    def package(self, version, output, previous=None):
         (self.source / "Browser/nym-bin").write_text(f"release {version}")
         subprocess.run(
             [
@@ -53,6 +53,7 @@ class UpdateTests(unittest.TestCase):
                 self.key,
                 "--output",
                 output,
+                *(["--previous", previous] if previous else []),
             ],
             capture_output=True,
             check=True,
@@ -103,6 +104,25 @@ class UpdateTests(unittest.TestCase):
             self.run_update("stage")
         self.assertNotIn(update.ARCHIVE, self.requests)
         self.assertEqual(self.apply(0), {"status": "current", "version": 2})
+
+    def test_release_must_advance_the_same_signing_key(self):
+        self.package(2, self.assets)
+        output = self.work / "candidate"
+        for version in (1, 2):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.package(version, output, self.assets)
+            self.assertFalse(output.exists())
+        self.package(3, output, self.assets)
+        self.assertEqual(
+            json.loads((output / update.MANIFEST).read_bytes())["version"], 3
+        )
+        subprocess.run(
+            ["openssl", "genpkey", "-algorithm", "ED25519", "-out", self.key],
+            check=True,
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.package(4, self.work / "wrong-key", output)
+        self.assertFalse((self.work / "wrong-key").exists())
 
     def test_unsigned_dev_build_has_no_network_or_state(self):
         for action in ("check", "stage", "apply"):

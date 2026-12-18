@@ -5,7 +5,58 @@ release key and does not check for or install updates. Only an independently
 verified Nym release should be used to bootstrap automatic checks. There
 is no stock browser update path, key override or unsigned update option.
 
-## Maintainer: create a release
+## GitHub Actions
+
+Open **Actions → Build and release Nym Browser → Run workflow** on `main`.
+Enter a new positive integer version (`1` for the first release). Leave
+**Sign with the release key and publish as Latest** unchecked for a dry run.
+This builds and tests Linux x86-64, rehearses signing with a temporary key,
+and saves `unsigned-linux-x86_64` for three days. Only the unsigned tarball
+is available as an Actions artifact. No tag or release is created.
+
+### Configure publishing once
+
+The signing key determines which updates existing installations will accept.
+Choose either an Actions key or [offline signing](#offline-signing) before
+your first release. Actions signing trusts the protected job and its runner
+with the private key. Do not upload an existing offline key to GitHub.
+
+1. Create a `release` environment under **Settings → Environments**. Restrict
+   deployments to `main` and require a trusted reviewer. Protect changes to
+   `main`, especially `.github/` and `updates/`.
+2. On a trusted machine outside the checkout, create a dedicated Ed25519 key
+   in a new private directory. Back it up securely. Set the environment secret
+   `NYM_RELEASE_KEY` to the unencrypted PEM and the environment variable
+   `NYM_RELEASE_KEY_SHA256` to the lowercase SHA-256 of the public DER:
+
+   ```sh
+   umask 077
+   openssl genpkey -algorithm ED25519 -out signing.pem
+   openssl pkey -in signing.pem -pubout -out public.pem
+   gh secret set NYM_RELEASE_KEY --repo CloudWaddie/nym-browser --env release < signing.pem
+   fingerprint=$(openssl pkey -pubin -in public.pem -outform DER | sha256sum | cut -d' ' -f1)
+   gh variable set NYM_RELEASE_KEY_SHA256 --repo CloudWaddie/nym-browser --env release --body "$fingerprint"
+   ```
+
+3. Distribute `public.pem` and its fingerprint independently so users can
+   verify their first installation. Never include `signing.pem` in the repo,
+   build, release assets or logs.
+
+### Publish
+
+Run the workflow with publishing checked and review the tested commit before
+approving the `release` job. A fresh runner checks the bundle digest, branch
+head, existing tags and releases, and key fingerprint. If a stable release
+exists, its signed manifest must verify under the same key and have a lower
+version. The job creates `vN` at the tested commit, uploads the three assets
+listed below and marks the release **Latest**. No version is published on
+push or merge.
+
+If publishing is interrupted, inspect GitHub Releases for an incomplete
+draft. Do not publish partial assets, reuse a signed number for a different
+build, or replace an existing tag. Use a higher version for the next run.
+
+## Offline signing
 
 Use a dedicated offline Ed25519 key. Keep it outside the checkout, build
 directory and release assets. Once, on the offline signing machine:

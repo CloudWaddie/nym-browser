@@ -19,15 +19,4 @@ jobs:
             ~/.cargo/registry
             .cache/target
           key: linux-sdk-${{ hashFiles('proxy/Cargo.lock', 'proxy/prepare.py', 'upstream.json') }}
-      - run: |
-          rustup update stable
-          rustup default stable
-          python3 -m venv .venv
-          .venv/bin/pip install uv
-          .venv/bin/uv run build.py
-          cargo test --locked --release --manifest-path proxy/Cargo.toml --target-dir .cache/target
-      - run: python3 -m unittest discover -s tests -v
-      - run: |
-          for file in browser/*.js browser/*.mjs; do node --check "$file"; done
-          node --experimental-vm-modules --test tests/switch.test.mjs
-          sh -n nym-browser
+      - run: bash .github/verify-linux.sh
