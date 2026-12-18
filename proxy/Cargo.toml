@@ -8,8 +8,8 @@ license = "GPL-3.0-only"
 [dependencies]
 anyhow = "1"
 bip39 = "3"
-nix = { version = "0.31", features = ["signal"] }
 nym-bandwidth-controller = "=4.0.0"
+nym-browser-ipc = { path = "ipc" }
 nym-client-core-config-types = "=4.0.0"
 nym-credential-storage = { version = "=4.0.0", features = ["persistent-storage"] }
 nym-network-defaults = "=4.0.0"
@@ -27,11 +27,20 @@ tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 zeroize = "1"
 
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", features = ["signal"] }
+
+[target.'cfg(windows)'.dependencies]
+nym-windows = { path = "../.cache/nym-vpn-core/crates/nym-windows" }
+windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+
 [dev-dependencies]
 tempfile = "3"
 wiremock = "0.6"
 
 [patch.crates-io]
+sqlx-macros-core = { path = "../.cache/sqlx-macros-core-0.9.1" }
+smoltcp = { path = "../.cache/smoltcp-0.13.1" }
 nym-socks5-client-core = { path = "../.cache/nym-socks5-client-core-4.0.0" }
 nym-socks5-proxy-helpers = { path = "../.cache/nym-socks5-proxy-helpers-4.0.0" }
 

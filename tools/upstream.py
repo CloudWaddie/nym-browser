@@ -17,6 +17,12 @@ KEY = (
 )
 PRIMARY = "EF6E286DDA85EA2A4BA7DE684E2C6E8793298290"
 SIGNER = "022DA248432D2A0E0F54E65E316C1FACD62D07D9"
+ENGINES = {
+    "engine": ("linux-x86_64", "tar.xz"),
+    "engine-linux-aarch64": ("linux-aarch64", "tar.xz"),
+    "engine-windows-x86_64": ("windows-x86_64", "exe"),
+    "engine-macos": ("macos", "dmg"),
+}
 
 
 def fetch(url, output=None):
@@ -41,11 +47,17 @@ def latest():
         raise ValueError("Expected a published stable release")
     version = release["tag_name"]
     version_number(version)
-    name = f"mullvad-browser-linux-x86_64-{version}.tar.xz"
+    names = {
+        key: f"mullvad-browser-{platform}-{version}.{extension}"
+        for key, (platform, extension) in ENGINES.items()
+    }
+    names["checksums"] = "sha256sums-signed-build.txt"
     assets = {asset["name"] for asset in release["assets"]}
-    if not {name, name + ".asc"} <= assets:
-        raise ValueError("Missing Linux x86_64 tarball or signature")
-    return version, f"https://github.com/{REPO}/releases/download/{version}/{name}"
+    for name in names.values():
+        if not {name, name + ".asc"} <= assets:
+            raise ValueError(f"Missing {name} or signature")
+    base = f"https://github.com/{REPO}/releases/download/{version}"
+    return version, {key: f"{base}/{name}" for key, name in names.items()}
 
 
 def peeled(repo, pattern):
@@ -116,7 +128,7 @@ def verify_signature(archive, signature):
         raise ValueError("Expected the Tor Browser Developers signing key and subkey")
 
 
-def verify_bundle(archive, pins):
+def verify_bundle(archive, pins, platform):
     root = "mullvad-browser/Browser/"
     with tarfile.open(archive, "r:xz") as tar:
 
@@ -129,7 +141,7 @@ def verify_bundle(archive, pins):
         release = json.loads(read("version.json"))
         if (release["version"], release["architecture"], release["channel"]) != (
             pins["version"],
-            "linux-x86_64",
+            platform,
             "release",
         ):
             raise ValueError("Wrong release, platform or channel")
@@ -139,35 +151,51 @@ def verify_bundle(archive, pins):
             raise ValueError("Release does not match the Mullvad source tag")
 
 
-def engine_pins(url, browser):
+def download_signed(url, directory):
+    archive = directory / url.rsplit("/", 1)[1]
+    signature = directory / (archive.name + ".asc")
+    signature.write_bytes(fetch(url + ".asc"))
+    fetch(url, archive)
+    verify_signature(archive, signature)
+    return archive
+
+
+def engine_pins(urls, browser):
+    engines = {}
     with TemporaryDirectory() as tmp:
-        archive = Path(tmp) / "browser.tar.xz"
-        signature = Path(tmp) / "browser.tar.xz.asc"
-        signature.write_bytes(fetch(url + ".asc"))
-        fetch(url, archive)
-        verify_signature(archive, signature)
-        verify_bundle(archive, browser)
-        with archive.open("rb") as file:
-            digest = hashlib.file_digest(file, "sha256").hexdigest()
-        return {"url": url, "sha256": digest}
+        directory = Path(tmp)
+        sums = download_signed(urls["checksums"], directory).read_text().splitlines()
+        for key, (platform, extension) in ENGINES.items():
+            archive = download_signed(urls[key], directory)
+            with archive.open("rb") as file:
+                digest = hashlib.file_digest(file, "sha256").hexdigest()
+            if f"{digest}  {archive.name}" not in sums:
+                raise ValueError(f"Wrong signed checksum for {archive.name}")
+            if extension == "tar.xz":
+                verify_bundle(archive, browser, platform)
+            engines[key] = {"url": urls[key], "sha256": digest}
+    return engines
 
 
 def check(write=False):
     pins = json.loads(PINS.read_text())
     current = pins["browser"]["version"]
-    version, url = latest()
+    version, urls = latest()
     if version_number(version) < version_number(current):
         raise ValueError("Refusing to downgrade the browser")
     browser = browser_pins(version)
-    engine = engine_pins(url, browser)
-    print(f"Verified Mullvad Browser {version}: {engine['sha256']}")
+    engines = engine_pins(urls, browser)
+    for key, engine in engines.items():
+        print(f"Verified Mullvad Browser {version} {key}: {engine['sha256']}")
     if version == current:
-        if pins["browser"] != browser or pins["downloads"]["engine"] != engine:
+        if pins["browser"] != browser or any(
+            pins["downloads"].get(key) != engine for key, engine in engines.items()
+        ):
             raise ValueError("Published release differs from existing pins")
         print("Already up to date")
         return
     pins["browser"] = browser
-    pins["downloads"]["engine"] = engine
+    pins["downloads"].update(engines)
     print(json.dumps(browser, indent=2))
     if write:
         PINS.write_text(json.dumps(pins, indent=2) + "\n")

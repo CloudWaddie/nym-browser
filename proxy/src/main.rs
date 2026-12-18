@@ -10,9 +10,53 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-async fn run() -> Result<()> {
+#[cfg(target_os = "linux")]
+fn watch_parent() -> Result<()> {
     nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGKILL)?;
     ensure!(nix::unistd::getppid().as_raw() > 1);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn watch_parent() -> Result<()> {
+    let parent = nix::unistd::getppid();
+    ensure!(parent.as_raw() > 1);
+    std::thread::spawn(move || {
+        while nix::unistd::getppid() == parent {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        std::process::exit(1);
+    });
+    Ok(())
+}
+
+#[cfg(windows)]
+fn watch_parent() -> Result<()> {
+    use nym_windows::process::ProcessSnapshot;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::{
+        Diagnostics::ToolHelp::TH32CS_SNAPPROCESS,
+        Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+    };
+
+    let parent = ProcessSnapshot::new(TH32CS_SNAPPROCESS, 0)?
+        .processes()
+        .filter_map(Result::ok)
+        .find(|p| p.pid == std::process::id())
+        .context("parent")?
+        .parent_pid;
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, parent) };
+    ensure!(!handle.is_null());
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    std::thread::spawn(move || {
+        unsafe { WaitForSingleObject(handle.as_raw_handle(), INFINITE) };
+        std::process::exit(1);
+    });
+    Ok(())
+}
+
+async fn run() -> Result<()> {
+    watch_parent()?;
     let mode = env::args().nth(1).context("invalid")?;
     let profile = if mode == "mixnet" || mode == "check-options" {
         let mut line = String::new();

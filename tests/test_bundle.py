@@ -105,7 +105,10 @@ class BundleTests(unittest.TestCase):
             {p.name for p in network.iterdir() if p.is_file()},
             {"nym-browser-proxy", "route.py", "mixnet.py"},
         )
-        self.assertNotIn(b"/dev/net/tun", (network / "nym-browser-proxy").read_bytes())
+        binary = (network / "nym-browser-proxy").read_bytes()
+        self.assertEqual(
+            binary.find(b"/dev/net/tun"), -1, "Unexpected TUN device path in the proxy"
+        )
         for mode in ("fast", "mixnet"):
             with subprocess.Popen(
                 [sys.executable, network / "route.py", mode],

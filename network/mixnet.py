@@ -1,5 +1,7 @@
 import json
 import secrets
+import ssl
+import sys
 from urllib.request import urlopen
 
 DIRECTORY = "https://validator.nymtech.net/api/v1/nym-nodes/described"
@@ -72,8 +74,16 @@ def pick_route(nodes, gateways, options=None):
     raise IndexError("No eligible pair of gateways")
 
 
+def tls_context():
+    if sys.platform == "darwin":
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    return ssl.create_default_context()
+
+
 def directory(url):
-    with urlopen(url, timeout=12) as response:
+    with urlopen(url, timeout=12, context=tls_context()) as response:
         return json.load(response)
 
 

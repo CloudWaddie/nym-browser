@@ -1,15 +1,18 @@
 # Checking the browser engine
 
 Run `python3 tools/upstream.py --dry-run` with Python 3.12+, Git, curl and
-GnuPG. Use `--write` to update just `browser` and `downloads.engine` in
+GnuPG. Use `--write` to update `browser` and all four engine pins in
 `upstream.json` for a newer stable version. A downgrade, changed pins for the
 same version or failed verification stops the check.
 
-The checker verifies the Linux x86_64 tarball against its detached signature
-in a temporary keyring, requiring both fingerprints in
+The checker verifies detached signatures for the Linux x86-64 and ARM64
+tarballs, Windows x64 installer, universal macOS disk image and checksum
+list. Each archive must also match the signed SHA-256 list. The temporary
+keyring requires both fingerprints in
 [Mullvad’s verification guide](https://mullvad.net/en/help/verifying-mullvad-browser-signature).
 On key rotation, verify the new fingerprints independently before changing
-the constants. The signed `version.json` must match the release, architecture
+the constants. The checker examines both Linux archives, and each native
+build checks its own `version.json` against the release, architecture
 and channel. The checker uses the highest annotated `mb-<version>-buildN`
 tag (`browser.build` defaults to 1), reads `projects/firefox/config` at its
 peeled commit, and resolves the sibling Tor and Mullvad tags. The signed

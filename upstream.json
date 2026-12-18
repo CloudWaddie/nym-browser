@@ -11,6 +11,26 @@
       "url": "https://github.com/mullvad/mullvad-browser/releases/download/16.0.4/mullvad-browser-linux-x86_64-16.0.4.tar.xz",
       "sha256": "d84c0439872b2e7bc021be9a6e8d5e486337eb84c4adddbc39309393687764ac"
     },
+    "engine-linux-aarch64": {
+      "url": "https://github.com/mullvad/mullvad-browser/releases/download/16.0.4/mullvad-browser-linux-aarch64-16.0.4.tar.xz",
+      "sha256": "1d6cdeda7d728dcb175aa3f04fca0be5146623e5ed702ed1a475c09e8710709a"
+    },
+    "engine-windows-x86_64": {
+      "url": "https://github.com/mullvad/mullvad-browser/releases/download/16.0.4/mullvad-browser-windows-x86_64-16.0.4.exe",
+      "sha256": "a6d47a77ee167ce3e0a594c3bd555f2832f36a33d3ba2d808e3dbb3e1cd31fc6"
+    },
+    "engine-macos": {
+      "url": "https://github.com/mullvad/mullvad-browser/releases/download/16.0.4/mullvad-browser-macos-16.0.4.dmg",
+      "sha256": "1134f4f0ee5054a92355414014d07f662d45cca9c3e676a9219ea219dd038a08"
+    },
+    "sqlx-macros": {
+      "url": "https://static.crates.io/crates/sqlx-macros-core/sqlx-macros-core-0.9.1.crate",
+      "sha256": "c1ff75c9d609ac84aa8a3e0d92b5c0c54bf541a7f70db492fb40c9a4bea792c8"
+    },
+    "smoltcp": {
+      "url": "https://static.crates.io/crates/smoltcp/smoltcp-0.13.1.crate",
+      "sha256": "5f73d40463bba65efc9adc6370b56df76d563cc46e2482bba58351b4afb7535e"
+    },
     "socks": {
       "url": "https://static.crates.io/crates/nym-socks5-client-core/nym-socks5-client-core-4.0.0.crate",
       "sha256": "4de27b2dc838ea2adfb419b051fec22beaa8d1071d9f3977f64c78305cc3809a"

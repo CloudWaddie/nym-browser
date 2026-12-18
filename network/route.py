@@ -1,30 +1,89 @@
 import asyncio
 import json
 import os
+import secrets
 import signal
 import socket
-import ssl
 import struct
+import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from mixnet import DIRECTORY, GATEWAYS, directory, gateway_info, pick_route
+from mixnet import DIRECTORY, GATEWAYS, directory, gateway_info, pick_route, tls_context
 
-CLIENT = Path(__file__).with_name("nym-browser-proxy")
+CLIENT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).with_name(
+    "nym-browser-proxy.exe" if sys.platform == "win32" else "nym-browser-proxy"
+)
 
 
 def report(**message):
     print(json.dumps(message), flush=True)
 
 
-async def probe(path, pid=None):
-    reader, writer = await asyncio.open_unix_connection(path)
+@contextmanager
+def endpoint():
+    if sys.platform == "win32":
+        yield r"\\.\pipe\nym-" + secrets.token_hex(16)
+    else:
+        with TemporaryDirectory(prefix="nym-", dir="/tmp") as temp:
+            yield Path(temp) / "socks"
+
+
+def client_environment(path):
+    env = {"NYM_BROWSER_SOCKET": str(path)}
+    if sys.platform == "win32":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+        home = Path(os.environ["LOCALAPPDATA"]) / "NymBrowser"
+    elif sys.platform == "darwin":
+        import pwd
+
+        user = pwd.getpwuid(os.getuid())
+        home = Path(user.pw_dir) / "Library/Application Support/NymBrowser"
+    else:
+        home = Path.home()
+    env["HOME"] = str(home)
+    return env
+
+
+async def open_proxy(path):
+    if sys.platform != "win32":
+        return await asyncio.open_unix_connection(path)
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    transport, protocol = await loop.create_pipe_connection(
+        lambda: asyncio.StreamReaderProtocol(reader), path
+    )
+    return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
+
+
+def peer_pid(writer):
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        handle = wintypes.HANDLE(writer.get_extra_info("pipe").fileno())
+        pid = wintypes.ULONG()
+        get_pid = ctypes.windll.kernel32.GetNamedPipeServerProcessId
+        if not get_pid(handle, ctypes.byref(pid)):
+            raise ConnectionError
+        return pid.value
+    sock = writer.get_extra_info("socket")
+    if sys.platform == "darwin":
+        SOL_LOCAL, LOCAL_PEERPID = 0, 0x002
+        return sock.getsockopt(SOL_LOCAL, LOCAL_PEERPID)
+    peer = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+    return struct.unpack("3i", peer)[0]
+
+
+async def probe(path, pid):
     try:
-        peer = writer.get_extra_info("socket").getsockopt(
-            socket.SOL_SOCKET, socket.SO_PEERCRED, 12
-        )
-        if pid is not None and struct.unpack("3i", peer)[0] != pid:
+        reader, writer = await open_proxy(path)
+    except FileNotFoundError:
+        return False
+    try:
+        if peer_pid(writer) != pid:
             raise ConnectionError
         writer.write(b"\x05\x01\x00")
         if await reader.readexactly(2) != b"\x05\x00":
@@ -39,10 +98,11 @@ async def probe(path, pid=None):
         if not length:
             raise ConnectionError
         await reader.readexactly(length + 2)
-        await writer.start_tls(ssl.create_default_context(), server_hostname="nym.com")
+        await writer.start_tls(tls_context(), server_hostname="nym.com")
         writer.write(b"HEAD / HTTP/1.1\r\nHost: nym.com\r\nConnection: close\r\n\r\n")
         if not (await reader.readline()).startswith(b"HTTP/"):
             raise ConnectionError
+        return True
     finally:
         writer.close()
 
@@ -80,11 +140,10 @@ async def establish(client, path, mode, options=None):
     if not route["entry"] or not route["exit"] or route["entry"] == route["exit"]:
         raise ConnectionError
     async with asyncio.timeout(90 if mode == "mixnet" else 45):
-        while not path.is_socket():
+        while not await probe(path, client.pid):
             if client.returncode is not None:
                 raise ConnectionError
             await asyncio.sleep(0.05)
-        await probe(path, client.pid)
     return {role: gateway_info(gateways, route[role]) for role in ("entry", "exit")}
 
 
@@ -97,12 +156,12 @@ async def run(mode, control, custom=False):
     code = await control.readline()
     if not code.endswith(b"\n") or len(code.split()) != 24:
         raise RuntimeError("invalid")
-    with TemporaryDirectory(prefix="nym-", dir="/tmp") as temp:
-        path = Path(temp) / "socks"
+    with endpoint() as path:
         client = await asyncio.create_subprocess_exec(
             CLIENT,
             mode,
-            env={"HOME": str(Path.home()), "NYM_BROWSER_SOCKET": str(path)},
+            env=client_environment(path),
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -125,7 +184,8 @@ async def run(mode, control, custom=False):
             endpoints = await asyncio.wait_for(
                 establish(client, path, mode, options), timeout
             )
-            report(ready=path.as_uri(), endpoints=endpoints)
+            address = path if sys.platform == "win32" else path.as_uri()
+            report(ready=address, endpoints=endpoints)
             await message(client)
             raise ConnectionError
         finally:
@@ -134,17 +194,37 @@ async def run(mode, control, custom=False):
             await client.wait()
 
 
+def read_windows_control(control):
+    import _winapi
+    import msvcrt
+
+    fd = sys.stdin.fileno()
+    try:
+        available = _winapi.PeekNamedPipe(msvcrt.get_osfhandle(fd))[0]
+        if not available:
+            return True
+        data = os.read(fd, min(available, 65536))
+    except OSError:
+        return False
+    control.feed_data(data)
+    return bool(data)
+
+
 async def main(mode, custom):
     loop = asyncio.get_running_loop()
     control = asyncio.StreamReader()
-    await loop.connect_read_pipe(
-        lambda: asyncio.StreamReaderProtocol(control), sys.stdin
-    )
+    if sys.platform != "win32":
+        await loop.connect_read_pipe(
+            lambda: asyncio.StreamReaderProtocol(control), sys.stdin
+        )
     task = asyncio.create_task(run(mode, control, custom))
-    loop.add_signal_handler(signal.SIGTERM, task.cancel)
+    if sys.platform != "win32":
+        loop.add_signal_handler(signal.SIGTERM, task.cancel)
     try:
         while not task.done():
-            if control.at_eof():
+            if control.at_eof() or (
+                sys.platform == "win32" and not read_windows_control(control)
+            ):
                 task.cancel()
                 break
             await asyncio.wait({task}, timeout=0.25)
