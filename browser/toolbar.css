@@ -104,17 +104,23 @@
   position: relative;
   overflow: clip;
   isolation: isolate;
-  --nym-turn: -1;
   --nym-sweep: 18deg;
 }
-#tabbrowser-tabbox[nym-connecting="fast"] { --nym-turn: 1; --nym-sweep: 107deg; }
+#tabbrowser-tabbox[nym-connecting="fast"] { --nym-sweep: 107deg; }
+#nym-warp {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
 #tabbrowser-tabbox[nym-connecting]::after,
 #tabbrowser-tabbox[nym-connecting]::before {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 1;
+  z-index: 2;
   background: conic-gradient(from var(--nym-sweep),
     #38f594, #9bffd6 14deg, white 28deg 36deg, #afffdb 45deg, #3ff998 58deg,
     #12ca9270 97deg, #17e288 156deg, #beffe2 187deg, white 197deg 206deg,
@@ -122,24 +128,21 @@
   opacity: .12;
 }
 #tabbrowser-tabbox[nym-connecting]::before {
-  --falloff: #000, #0009 12%, #0003 36%, #0001 66%, transparent;
+  --falloff: #000, #000a 10%, #0004 32%, #0001 64%, transparent;
   mask-image: linear-gradient(to right, var(--falloff)), linear-gradient(to left, var(--falloff)),
               linear-gradient(to bottom, var(--falloff)), linear-gradient(to top, var(--falloff));
-  mask-size: 34px 100%, 34px 100%, 100% 34px, 100% 34px;
+  mask-size: 8vw 100%, 8vw 100%, 100% 8vw, 100% 8vw;
   mask-position: left, right, top, bottom;
   mask-repeat: no-repeat;
 }
 #tabbrowser-tabbox[nym-connecting]::after {
   --nym-sweep: 54deg;
-  padding: 2px;
-  border-radius: 14px;
+  padding: 3px;
+  border-radius: 20px;
   mask: linear-gradient(white, white) content-box, linear-gradient(white, white);
   mask-composite: exclude;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #tabbrowser-tabbox[nym-connecting] #tabbrowser-tabpanels {
-    animation: nym-shift 1.15s;
-  }
   #tabbrowser-tabbox[nym-connecting]::before,
   #tabbrowser-tabbox[nym-connecting]::after {
     animation: nym-sweep 1.35s both;
@@ -147,14 +150,6 @@
   #tabbrowser-tabbox[nym-connecting]::after {
     animation-delay: .09s;
   }
-}
-@keyframes nym-shift {
-  0% { transform: none; animation-timing-function: cubic-bezier(.55,0,.4,1); }
-  34% {
-    transform: perspective(130vw) scale(1.075, 1.045) rotateY(calc(3.8deg * var(--nym-turn))) rotateX(-1.4deg);
-    animation-timing-function: cubic-bezier(.22,.65,.3,1);
-  }
-  100% { transform: none; }
 }
 @keyframes nym-sweep {
   0% { opacity: 0; }

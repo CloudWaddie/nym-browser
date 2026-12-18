@@ -58,15 +58,96 @@ window.addEventListener("load", () => {
   }
 
   function locationChanged() {
+    stopWarp();
     const web = ["http", "https"].includes(gBrowser.currentURI.scheme);
     icon.hidden = !web;
     info.hidden = web;
   }
+  const viewport = document.getElementById("tabbrowser-tabbox");
+  let stopWarp = () => {};
   const progress = { onLocationChange: locationChanged };
   gBrowser.addProgressListener(progress);
   locationChanged();
 
-  const viewport = document.getElementById("tabbrowser-tabbox");
+  async function warp() {
+    if (!document.hasFocus() || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    const browser = gBrowser.selectedBrowser;
+    const global = browser.browsingContext.currentWindowGlobal;
+    const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    canvas.setAttribute("aria-hidden", "true");
+    const events = new AbortController();
+    let frame, image;
+    const stop = () => {
+      if (stopWarp === stop) {
+        stopWarp = () => {};
+      }
+      events.abort();
+      cancelAnimationFrame(frame);
+      image?.close();
+      canvas.remove();
+      canvas.width = 0;
+    };
+    stopWarp = stop;
+    for (const type of ["TabSelect", "pointerdown", "keydown", "wheel", "deactivate", "unload"]) {
+      window.addEventListener(type, stop, { capture: true, signal: events.signal });
+    }
+    try {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (events.signal.aborted) {
+        return;
+      }
+      const screenWidth = window.innerWidth;
+      const screenHeight = window.innerHeight;
+      const zoom = Math.min(window.devicePixelRatio, 1800 / browser.clientWidth);
+      const bounds = new DOMRect(0, 0, browser.clientWidth / browser.fullZoom,
+                                browser.clientHeight / browser.fullZoom);
+      image = await global.drawSnapshot(bounds, zoom * browser.fullZoom, "#161819");
+      if (events.signal.aborted || gBrowser.selectedBrowser !== browser ||
+          browser.browsingContext.currentWindowGlobal !== global || !document.hasFocus()) {
+        stop();
+        return;
+      }
+      const { width, height } = image;
+      canvas.id = "nym-warp";
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const pass = new OffscreenCanvas(width, height);
+      const rows = pass.getContext("2d", { alpha: false });
+      const start = performance.now();
+      function draw(now) {
+        const t = Math.max(0, (now - start) / 1250);
+        if (t >= 1 || !document.hasFocus() || screenWidth !== window.innerWidth ||
+            screenHeight !== window.innerHeight) {
+          stop();
+          return;
+        }
+        const pulse = Math.sin(Math.PI * t ** .75) ** 3;
+        for (let y = 0; y < height; y++) {
+          const pad = width * pulse * (.038 + .165 * (2 * y / height - 1) ** 2);
+          rows.drawImage(image, 0, y, width, 1, -pad, y, width + 2 * pad, 1);
+        }
+        for (let x = 0; x < width; x++) {
+          const pad = height * pulse * (.035 + .15 * (2 * x / width - 1) ** 2);
+          ctx.drawImage(pass, x, 0, 1, height, x, -pad, 1, height + 2 * pad);
+        }
+        frame = requestAnimationFrame(now => {
+          try {
+            draw(now);
+          } catch {
+            stop();
+          }
+        });
+      }
+      draw(start);
+      viewport.appendChild(canvas);
+    } catch {
+      stop();
+    }
+  }
+
   let connecting;
   const unsubscribe = Nym.subscribe(({ phase, mode, error, endpoints, authenticated }) => {
     const online = phase === "connected";
@@ -77,10 +158,12 @@ window.addEventListener("load", () => {
     el("modes").hidden = !authenticated;
     const next = busy && authenticated ? mode : null;
     if (next !== connecting) {
+      stopWarp();
       viewport.removeAttribute("nym-connecting");
       if (next) {
         viewport.getBoundingClientRect();
         viewport.setAttribute("nym-connecting", next);
+        warp();
       }
       connecting = next;
     }

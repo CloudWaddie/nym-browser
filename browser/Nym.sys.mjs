@@ -58,9 +58,16 @@ class NymConnection {
   disconnect() {
     const session = this.#session;
     this.#session = null;
-    session?.proc?.stdin.close();
+    this.#stop(session);
     this.#route(blocked);
     this.#publish("offline");
+  }
+
+  #stop(session) {
+    if (session?.proc && !session.closed) {
+      session.closed = true;
+      session.proc.stdin.close()?.catch(() => {});
+    }
   }
 
   logout() {
@@ -106,7 +113,7 @@ class NymConnection {
     if (!["mixnet", "fast"].includes(mode) || (this.#session && this.#state.mode === mode)) {
       return;
     }
-    this.#session?.proc?.stdin.close();
+    this.#stop(this.#session);
     const session = {};
     this.#session = session;
     try {
@@ -183,7 +190,7 @@ class NymConnection {
     } catch (error) {
       console.error("Nym connection failed", error.name);
     } finally {
-      session.proc?.stdin.close();
+      this.#stop(session);
       if (this.#session === session) {
         if (["invalid", "subscription", "devices"].includes(session.error)) {
           this.#code = "";
