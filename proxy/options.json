@@ -1,0 +1,88 @@
+[
+  {
+    "title": "Gateways",
+    "description": "Automatic chooses from eligible gateways. An exact identity must match the selected country. If no pair matches, browsing stays blocked.",
+    "fields": [
+      {"id":"route.entry_country","label":"Entry country","value":"","kind":"country"},
+      {"id":"route.exit_country","label":"Exit country","value":"","kind":"country"},
+      {"id":"route.entry_id","label":"Entry gateway identity","value":"","kind":"identity"},
+      {"id":"route.exit_id","label":"Exit gateway identity","value":"","kind":"identity"},
+      {"id":"gateway_connection.gateway_response_timeout","label":"Gateway response timeout","value":300,"min":1,"max":3600,"unit":"s"},
+      {"id":"client.wait_for_gateway","label":"Wait for the entry gateway at startup","value":false},
+      {"id":"topology.max_startup_gateway_waiting_period","label":"Maximum gateway wait","value":4200,"min":1,"max":7200,"unit":"s","requires":"client.wait_for_gateway"}
+    ]
+  },
+  {
+    "title": "Traffic & cover",
+    "description": "The main stream fills empty slots with cover packets. A separate loop stream adds cover even while browsing. Times are averages, not fixed intervals.",
+    "fields": [
+      {"id":"traffic.disable_main_poisson_packet_distribution","label":"Randomize outgoing packet timing (Poisson)","value":false,"invert":true},
+      {"id":"traffic.message_sending_average_delay","label":"Average send interval","value":20,"min":1,"max":60000,"unit":"ms","requires":"!traffic.disable_main_poisson_packet_distribution"},
+      {"id":"traffic.average_packet_delay","label":"Delay at each mix node","value":15,"min":0,"max":60000,"unit":"ms","requires":"!traffic.disable_mix_hops"},
+      {"id":"cover_traffic.disable_loop_cover_traffic_stream","label":"Send additional loop cover traffic","value":false,"invert":true},
+      {"id":"cover_traffic.loop_cover_traffic_average_delay","label":"Average loop cover interval","value":200,"min":1,"max":3600000,"unit":"ms","requires":"!cover_traffic.disable_loop_cover_traffic_stream"},
+      {"id":"traffic.primary_packet_size","label":"Primary Sphinx packet size","value":"regular","choices":{"regular":"Regular","extended8":"Extended 8","extended16":"Extended 16","extended32":"Extended 32"}},
+      {"id":"traffic.secondary_packet_size","label":"Secondary packet size","value":null,"choices":{"":"None","regular":"Regular","extended8":"Extended 8","extended16":"Extended 16","extended32":"Extended 32"}},
+      {"id":"cover_traffic.cover_traffic_primary_size_ratio","label":"Primary size cover ratio","value":1,"min":0,"max":1,"step":0.01,"requires":"traffic.secondary_packet_size"}
+    ]
+  },
+  {
+    "title": "Routing",
+    "description": "Disabling mix nodes sends data between the two gateways without mixing. Deterministic routing makes paths more predictable. Neither setting switches to Fast.",
+    "fields": [
+      {"id":"traffic.disable_mix_hops","label":"Route data through three mix nodes","value":false,"invert":true},
+      {"id":"traffic.deterministic_route_selection","label":"Choose routes deterministically","value":false,"requires":"!traffic.disable_mix_hops"},
+      {"id":"topology.minimum_mixnode_performance","label":"Minimum mix node performance","value":50,"min":0,"max":100,"unit":"%"},
+      {"id":"topology.minimum_gateway_performance","label":"Minimum gateway performance","value":50,"min":0,"max":100,"unit":"%"},
+      {"id":"topology.use_extended_topology","label":"Use the extended network directory","value":false},
+      {"id":"topology.ignore_ingress_epoch_role","label":"Allow entry gateways outside their assigned epoch role","value":true},
+      {"id":"topology.ignore_egress_epoch_role","label":"Allow exit gateways outside their assigned epoch role","value":true}
+    ]
+  },
+  {
+    "title": "Network directory",
+    "description": "The directory describes which nodes can route packets. Infrequent refreshes may leave the browser using stale routes.",
+    "fields": [
+      {"id":"topology.disable_refreshing","label":"Refresh the network directory automatically","value":false,"invert":true},
+      {"id":"topology.topology_refresh_rate","label":"Refresh interval","value":300,"min":10,"max":86400,"unit":"s","requires":"!topology.disable_refreshing"},
+      {"id":"topology.topology_resolution_timeout","label":"Directory lookup timeout","value":5000,"min":100,"max":120000,"unit":"ms"},
+      {"id":"client.wait_for_initial_topology","label":"Wait for a usable directory at startup","value":false},
+      {"id":"topology.max_startup_network_waiting_period","label":"Maximum directory wait","value":4200,"min":1,"max":7200,"unit":"s","requires":"client.wait_for_initial_topology"}
+    ]
+  },
+  {
+    "title": "Delivery",
+    "description": "The SDK multiplies the expected packet delay and adds a grace period before retrying. Short waits can cause unnecessary retransmissions.",
+    "fields": [
+      {"id":"traffic.maximum_number_of_retransmissions","label":"Maximum retransmissions","value":null,"min":0,"max":1000,"placeholder":"Unlimited"},
+      {"id":"acknowledgements.average_ack_delay","label":"Average acknowledgement delay","value":15,"min":0,"max":60000,"unit":"ms"},
+      {"id":"acknowledgements.ack_wait_multiplier","label":"Wait multiplier","value":1.5,"min":0.1,"max":100,"step":0.1,"unit":"×"},
+      {"id":"acknowledgements.ack_wait_addition","label":"Extra wait time","value":1500,"min":1,"max":3600000,"unit":"ms"}
+    ]
+  },
+  {
+    "title": "Anonymous replies",
+    "description": "Single-use reply blocks (SURBs) let the exit respond without learning your Mixnet address. Turning off anonymous replies reveals that address to the exit.",
+    "fields": [
+      {"id":"socks.send_anonymously","label":"Use anonymous replies","value":true},
+      {"id":"socks5_debug.connection_start_surbs","label":"Reply blocks on connect","value":20,"min":1,"max":500,"requires":"socks.send_anonymously"},
+      {"id":"socks5_debug.per_request_surbs","label":"Reply blocks per request","value":3,"min":0,"max":500,"requires":"socks.send_anonymously"},
+      {"id":"reply_surbs.minimum_reply_surb_storage_threshold","label":"Minimum stored blocks","value":10,"min":1,"max":10000},
+      {"id":"reply_surbs.maximum_reply_surb_storage_threshold","label":"Maximum stored blocks","value":200,"min":1,"max":10000},
+      {"id":"reply_surbs.minimum_reply_surb_threshold_buffer","label":"Extra reserve","value":0,"min":0,"max":10000},
+      {"id":"reply_surbs.maximum_reply_key_age","label":"Maximum reply key age","value":86400,"min":1,"max":604800,"unit":"s"}
+    ]
+  },
+  {
+    "title": "Reply block requests",
+    "description": "These limits control how the client requests more reply blocks and handles outstanding requests.",
+    "fields": [
+      {"id":"reply_surbs.minimum_reply_surb_request_size","label":"Minimum blocks to request","value":10,"min":1,"max":10000},
+      {"id":"reply_surbs.maximum_reply_surb_request_size","label":"Maximum blocks to request","value":50,"min":1,"max":10000},
+      {"id":"reply_surbs.maximum_allowed_reply_surb_request_size","label":"Largest incoming request","value":500,"min":1,"max":10000},
+      {"id":"reply_surbs.maximum_reply_surb_rerequest_waiting_period","label":"Wait before requesting again","value":10,"min":1,"max":86400,"unit":"s"},
+      {"id":"reply_surbs.maximum_reply_surb_drop_waiting_period","label":"Discard unanswered requests after","value":300,"min":1,"max":86400,"unit":"s"},
+      {"id":"reply_surbs.maximum_reply_surbs_rerequests","label":"Maximum repeat requests","value":5,"min":0,"max":100}
+    ]
+  }
+]

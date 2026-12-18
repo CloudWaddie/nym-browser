@@ -1,0 +1,12 @@
+@media (prefers-color-scheme: dark) and (forced-colors: none) {
+  :root {
+    --color-accent-primary: #5bf0a0;
+    --color-accent-primary-hover: #78f6b4;
+    --color-accent-primary-active: #3dd987;
+    --color-accent-primary-selected: #5bf0a0;
+    --text-color-accent-primary-selected: #5bf0a0;
+    --link-color: #5bf0a0;
+    --button-text-color-primary: #0b1c12;
+    accent-color: #5bf0a0;
+  }
+}

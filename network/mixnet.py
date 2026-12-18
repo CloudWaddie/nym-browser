@@ -6,7 +6,22 @@ DIRECTORY = "https://validator.nymtech.net/api/v1/nym-nodes/described"
 GATEWAYS = "https://nymvpn.com/api/public/v1/directory/gateways"
 
 
-def pick_route(nodes, gateways):
+def pick_route(nodes, gateways, options=None):
+    options = options or {}
+    locations = {
+        item["identity_key"]: (item.get("location") or {}).get(
+            "two_letter_iso_country_code"
+        )
+        for item in gateways
+    }
+
+    def matches(role, key):
+        identity = options.get(f"route.{role}_id")
+        country = options.get(f"route.{role}_country")
+        return (not identity or identity == key) and (
+            not country or country == locations.get(key)
+        )
+
     probes = {
         item["identity_key"]: (item.get("last_probe") or {}).get("outcome", {})
         for item in gateways
@@ -26,9 +41,8 @@ def pick_route(nodes, gateways):
         if node["declared_role"]["exit_nr"]
         and (node.get("network_requester") or {}).get("uses_exit_policy")
         and usable_exit(node)
+        and matches("exit", node["network_requester"]["address"].split("@")[-1])
     ]
-    exit_node = secrets.choice(exits)
-    provider = exit_node["network_requester"]["address"]
     entries = [
         node["host_information"]["keys"]["ed25519"]
         for node in nodes
@@ -39,15 +53,23 @@ def pick_route(nodes, gateways):
             probes.get(node["host_information"]["keys"]["ed25519"], {}).get("as_entry")
             or {}
         ).get("can_route")
-        and node["host_information"]["keys"]["ed25519"]
-        != exit_node["host_information"]["keys"]["ed25519"]
-        and node["host_information"]["keys"]["ed25519"] != provider.split("@")[-1]
+        and matches("entry", node["host_information"]["keys"]["ed25519"])
     ]
-    return (
-        secrets.choice(entries),
-        provider,
-        exit_node["auxiliary_details"].get("location"),
-    )
+    secrets.SystemRandom().shuffle(exits)
+    for exit_node in exits:
+        provider = exit_node["network_requester"]["address"]
+        excluded = {
+            exit_node["host_information"]["keys"]["ed25519"],
+            provider.split("@")[-1],
+        }
+        eligible = [key for key in entries if key not in excluded]
+        if eligible:
+            return (
+                secrets.choice(eligible),
+                provider,
+                exit_node["auxiliary_details"].get("location"),
+            )
+    raise IndexError("No eligible pair of gateways")
 
 
 def directory(url):

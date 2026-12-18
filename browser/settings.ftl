@@ -39,10 +39,25 @@ nym-mode =
     .aria-label = { nym-modes.label }
 nym-mixnet =
     .label = Mixnet
-    .description = Adds cover traffic to make your activity harder to trace.
+    .description = Five hops with cover traffic by default. Higher latency.
 nym-fast =
     .label = Fast
-    .description = Uses a shorter route for faster browsing.
+    .description = Connects through two WireGuard gateways.
+nym-advanced =
+    .label = Advanced…
+nym-options =
+    .label = Mixnet settings
+    .description = Default settings
+nym-custom-options =
+    .label = Mixnet settings
+    .description =
+        { $count ->
+            [one] One custom setting
+           *[other] { $count } custom settings
+        }
+nym-invalid-options =
+    .label = Mixnet settings
+    .description = Restore defaults to repair saved settings.
 
 nym-updates =
     .label = Nym Browser updates

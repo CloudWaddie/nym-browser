@@ -36,17 +36,36 @@ Logging out does not remove the device from your NymVPN account.
 
 | Mode | Route |
 | --- | --- |
-| Mixnet | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
+| Mixnet (defaults) | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
 | Fast | Two WireGuard gateways. The `nym-smoldvpn` userspace stack handles TCP and DNS inside the tunnel. |
 
 Switch modes in the toolbar or at `about:preferences#nym`. The route icon
 beside the site lock shows the current gateways. On internal pages, use the
-Nym toolbar button instead. The intermediate mix nodes vary by packet.
+Nym toolbar button instead. By default, the mix nodes vary by packet.
 Randomized timing and padding do not make the connection a constant-rate
 stream or make every packet on the wire the same size.
 
 All tabs and windows share one route. Switching does not clear cookies,
 site data or logins. Use HTTPS: exit operators can read unencrypted traffic.
+
+## Advanced Mixnet settings
+
+Open **Settings → Nym → Mixnet settings → Advanced** to choose entry and
+exit countries or pin gateway identities. A pinned gateway must satisfy the
+country, role and health checks. If no pair matches, browsing stays blocked.
+
+You can also tune packet sizes, timing, cover traffic, route selection,
+directory refreshes, delivery retries and anonymous reply blocks. The
+[option list](proxy/options.json) defines the defaults and limits shared
+by the dialog and the Rust helper. Changes are saved in the Firefox profile
+and reconnect an active Mixnet session. Fast is unaffected.
+
+Nonstandard timing and padding can make traffic easier to distinguish.
+Disabling mix nodes sends data between gateways without mixing. Turning
+off anonymous replies reveals your Mixnet address to the exit. To undo a
+change, use **Modified only** and reset that field, or select **Restore
+defaults** and save. The subscription check, TLS entry, private listener
+and block on direct browsing cannot be disabled here.
 
 ## Network and storage
 

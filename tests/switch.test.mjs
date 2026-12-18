@@ -10,8 +10,11 @@ async function browser() {
   const clients = [];
   const addresses = [];
   const prompts = [];
+  const settings = new Map();
   const prefs = {
-    clearUserPref() {},
+    clearUserPref(key) { settings.delete(key); },
+    getStringPref: (key, fallback) => settings.get(key) ?? fallback,
+    setStringPref: (key, value) => settings.set(key, value),
     unlockPref() {},
     lockPref() {},
     prefIsLocked: () => true,
@@ -38,6 +41,7 @@ async function browser() {
       call({ arguments: args }) {
         const client = {
           mode: args.at(-1),
+          args,
           stdin: {
             close: () => { client.closed = true; },
             write: code => { client.received = code; },
@@ -80,6 +84,43 @@ test("neither mode accepts a proxy before subscription authentication", async ()
     await pending;
     assert.equal(states.at(-1).authenticated, false);
   }
+});
+
+test("saved options reconnect Mixnet through stdin and never reach Fast", async () => {
+  const { controller, clients, addresses, states, prompts } = await browser();
+  const first = controller.connect("mixnet", win);
+  await tick();
+  await login(clients[0]);
+  clients[0].send({ ready: "file:///tmp/nym-first/socks" });
+  await tick();
+  const options = { "route.exit_country": "SE", "traffic.disable_mix_hops": true };
+  controller.saveOptions(options, win);
+  assert.equal(addresses.at(-1), "file:///dev/null");
+  clients[0].send({ error: "gateway" });
+  await first;
+  await tick();
+  assert.ok(clients[1].args.includes("--settings"));
+  assert.ok(!clients[1].args.join(" ").includes("exit_country"));
+  clients[1].send({ account: true });
+  await tick();
+  assert.equal(clients[1].received.split("\n")[0], JSON.stringify(options));
+  clients[1].send({ authenticated: true });
+  await tick();
+  clients[1].send({ ready: "file:///tmp/nym-second/socks" });
+  await tick();
+  assert.equal(states.at(-1).mixnet.direct, true);
+  assert.equal(prompts.length, 1);
+  assert.equal(addresses.at(-1), "file:///tmp/nym-second/socks");
+  const fast = controller.connect("fast", win);
+  clients[1].send({ error: "gateway" });
+  await tick();
+  assert.ok(!clients[2].args.includes("--settings"));
+  await login(clients[2]);
+  controller.saveOptions({}, win);
+  assert.equal(Object.keys(controller.options).length, 0);
+  assert.equal(clients.length, 3);
+  clients[2].send({ error: "tunnel" });
+  await fast;
 });
 
 test("a switch blocks traffic first and ignores late replies from the old route", async () => {

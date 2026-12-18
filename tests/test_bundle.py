@@ -12,6 +12,36 @@ APP = Path(__file__).resolve().parents[1] / "dist/nym-browser/Browser"
 
 
 class BundleTests(unittest.TestCase):
+    def test_mixnet_settings_are_validated_before_login(self):
+        helper = APP / "network/nym-browser-proxy"
+        settings = {
+            "traffic.message_sending_average_delay": 27,
+            "route.entry_country": "GB",
+        }
+        for profile, valid in [
+            (settings, True),
+            ({"traffic.secondary_packet_size": "regular"}, False),
+            ({"client.disabled_credentials_mode": True}, False),
+        ]:
+            result = subprocess.check_output(
+                [helper, "check-options"], input=json.dumps(profile).encode()
+            )
+            self.assertEqual(json.loads(result)["error"] is None, valid)
+        with subprocess.Popen(
+            [sys.executable, APP / "network/route.py", "--settings", "mixnet"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        ) as proc:
+            self.assertEqual(json.loads(proc.stdout.readline()), {"account": True})
+            proc.stdin.write(
+                b'{"client.disabled_credentials_mode":true}\n'
+                + b"notaword " * 24
+                + b"\n"
+            )
+            proc.stdin.flush()
+            self.assertEqual(json.loads(proc.stdout.readline()), {"error": "settings"})
+            self.assertEqual(proc.wait(timeout=5), 0)
+
     def test_both_modes_require_an_account_without_tun(self):
         network = APP / "network"
         self.assertEqual(

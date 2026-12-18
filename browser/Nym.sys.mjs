@@ -2,7 +2,10 @@ import { Subprocess } from "resource://gre/modules/Subprocess.sys.mjs";
 
 const blocked = "file:///dev/null";
 const proxy = "network.proxy.socks";
+const profilePref = "nym.mixnet.options";
 const errors = {
+  settings: "Check your advanced Mixnet settings or restore the defaults.",
+  no_pair: "No two available gateways match your settings. Try another country or identity.",
   invalid: "NymVPN couldn’t log in. Check your 24-word access code.",
   subscription: "An active NymVPN subscription is required.",
   devices: "NymVPN couldn’t register this browser. Check your available device slots.",
@@ -27,6 +30,7 @@ class NymConnection {
   #publish(phase, extra = {}) {
     this.#state = {
       mode: this.#state.mode, phase, authenticated: !!this.#code,
+      mixnet: this.#session?.mixnet,
       update: { status: "unsupported" }, ...extra,
     };
     for (const listener of this.#listeners) {
@@ -75,6 +79,40 @@ class NymConnection {
     this.disconnect();
   }
 
+  get options() {
+    return JSON.parse(Services.prefs.getStringPref(profilePref, "{}"));
+  }
+
+  async validateOptions(options) {
+    const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.path;
+    const proc = await Subprocess.call({
+      command: `${root}/network/nym-browser-proxy`,
+      arguments: ["check-options"],
+    });
+    await proc.stdin.write(JSON.stringify(options) + "\n");
+    await proc.stdin.close();
+    const result = await proc.stdout.readString();
+    await proc.wait();
+    return JSON.parse(result).error;
+  }
+
+  saveOptions(options, win) {
+    const previous = Services.prefs.getStringPref(profilePref, "{}");
+    const next = JSON.stringify(options);
+    if (previous === next) {
+      return;
+    }
+    if (Object.keys(options).length) {
+      Services.prefs.setStringPref(profilePref, next);
+    } else {
+      Services.prefs.clearUserPref(profilePref);
+    }
+    if (this.#session && this.#state.mode === "mixnet" && this.#code) {
+      this.disconnect();
+      this.connect("mixnet", win);
+    }
+  }
+
   async update(action) {
     const session = this.#session;
     if (!session?.address || session.updating || !["stage", "check"].includes(action) ||
@@ -118,12 +156,31 @@ class NymConnection {
     this.#session = session;
     try {
       this.#route(blocked);
+      let profile = "";
+      if (mode === "mixnet") {
+        try {
+          const options = this.options;
+          if (Object.keys(options).length) {
+            profile = JSON.stringify(options) + "\n";
+          }
+          session.mixnet = {
+            direct: !!options["traffic.disable_mix_hops"],
+            deterministic: !!options["traffic.deterministic_route_selection"],
+            poisson: !options["traffic.disable_main_poisson_packet_distribution"],
+            loop: !options["cover_traffic.disable_loop_cover_traffic_stream"],
+            anonymous: options["socks.send_anonymously"] !== false,
+          };
+        } catch {
+          session.error = "settings";
+          return;
+        }
+      }
       this.#publish("connecting", { mode });
       const origin = win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal;
       const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.path;
       const proc = await Subprocess.call({
         command: "/usr/bin/python3",
-        arguments: ["-E", "-s", `${root}/network/route.py`, mode],
+        arguments: ["-E", "-s", `${root}/network/route.py`, ...(profile ? ["--settings"] : []), mode],
       });
       session.proc = proc;
       let pending = "";
@@ -145,7 +202,7 @@ class NymConnection {
           }
           if (message.account) {
             if (this.#code) {
-              await proc.stdin.write(this.#code + "\n");
+              await proc.stdin.write(profile + this.#code + "\n");
               continue;
             }
             if (win.closed || !win.document.hasFocus() ||
@@ -173,7 +230,7 @@ class NymConnection {
               return;
             }
             session.code = code;
-            await proc.stdin.write(code + "\n");
+            await proc.stdin.write(profile + code + "\n");
           } else if (message.authenticated && (session.code || this.#code)) {
             this.#code = session.code || this.#code;
             delete session.code;

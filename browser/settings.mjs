@@ -10,6 +10,25 @@ function connect() {
 }
 
 Preferences.addSetting({
+  id: "nymOptions",
+  setup(emitChange) {
+    const changed = () => emitChange();
+    Services.prefs.addObserver("nym.mixnet.options", changed);
+    return () => Services.prefs.removeObserver("nym.mixnet.options", changed);
+  },
+  getControlConfig(config) {
+    try {
+      const count = Object.keys(Nym.options).length;
+      config.l10nId = count ? "nym-custom-options" : "nym-options";
+      config.l10nArgs = { count };
+    } catch {
+      config.l10nId = "nym-invalid-options";
+    }
+    return config;
+  },
+});
+
+Preferences.addSetting({
   id: "nymStatus",
   setup(emitChange) {
     return Nym.subscribe(next => {
@@ -76,6 +95,13 @@ Preferences.addSetting({
 });
 
 Preferences.addSetting({
+  id: "nymAdvanced",
+  onUserClick() {
+    gSubDialog.open("chrome://browser/content/nym/advanced.xhtml");
+  },
+});
+
+Preferences.addSetting({
   id: "nymUpdateStatus",
   deps: ["nymStatus"],
   visible: () => !!state.update && state.update.status !== "unsupported",
@@ -133,6 +159,10 @@ SettingGroupManager.registerGroups({
         { value: "mixnet", l10nId: "nym-mixnet" },
         { value: "fast", l10nId: "nym-fast" },
       ],
+    }, {
+      id: "nymOptions",
+      control: "moz-box-item",
+      items: [{ id: "nymAdvanced", control: "moz-button", slot: "actions", l10nId: "nym-advanced" }],
     }],
   },
   nymUpdates: {

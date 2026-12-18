@@ -239,7 +239,7 @@ def overlay(app):
                 r"/(?:torconnect|torcircuit|onionservices|abouttor)/", name.lower()
             ):
                 raise ValueError(f"Unexpected Tor component: {name}")
-    add_settings(files, edits, CONTENT, replace)
+    add_settings(files, edits, CONTENT, replace, app / "omni.ja")
     repack(archive, files, edits)
 
 
