@@ -83,7 +83,7 @@ def launcher(path):
 
 
 def windows(bundle, app, icon):
-    from PyInstaller.utils.win32.icon import CopyIcons
+    from PyInstaller.utils.win32.icon import CopyIcons_FromIco
 
     for filename in (
         "postupdate.exe",
@@ -100,7 +100,7 @@ def windows(bundle, app, icon):
     ico = bundle.parent / "nym.ico"
     ico.write_bytes(icon)
     for target in (exe, binary):
-        CopyIcons(str(target), [str(ico)])
+        CopyIcons_FromIco(str(target), [str(ico)])
 
 
 def macos(app, icon):
