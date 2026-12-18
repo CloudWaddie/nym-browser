@@ -1,4 +1,4 @@
-# Signed Nym Browser releases (Linux x86-64)
+# Signed Nym Browser releases
 
 `uv run build.py` produces an **unsigned development directory**. It has no
 release key and does not check for or install updates. Only an independently
@@ -10,9 +10,9 @@ is no stock browser update path, key override or unsigned update option.
 Open **Actions → Build and release Nym Browser → Run workflow** on `main`.
 Enter a new positive integer version (`1` for the first release). Leave
 **Sign with the release key and publish as Latest** unchecked for a dry run.
-This builds and tests Linux x86-64, rehearses signing with a temporary key,
-and saves `unsigned-linux-x86_64` for three days. Only the unsigned tarball
-is available as an Actions artifact. No tag or release is created.
+This builds and tests all five targets on native runners, rehearses signing
+with a temporary key and saves `unsigned-<platform>` artifacts for three
+days. No tag or release is created.
 
 ### Configure publishing once
 
@@ -48,8 +48,8 @@ Run the workflow with publishing checked and review the tested commit before
 approving the `release` job. A fresh runner checks the bundle digest, branch
 head, existing tags and releases, and key fingerprint. If a stable release
 exists, its signed manifest must verify under the same key and have a lower
-version. The job creates `vN` at the tested commit, uploads the three assets
-listed below and marks the release **Latest**. No version is published on
+version. The job creates `vN` at the tested commit, uploads an archive,
+manifest and signature per platform and marks the release **Latest**. No version is published on
 push or merge.
 
 If publishing is interrupted, inspect GitHub Releases for an incomplete
@@ -77,30 +77,43 @@ Build and test the reviewed source as described in the README. Bring the
 clean, never-launched `dist/nym-browser` and reviewed `updates/` scripts to
 the offline machine. Use a **new, strictly increasing integer** for every
 release on this key, independent of upstream version numbers. Never sign
-different builds with the same number. Example for release 1:
+different builds of the same target with the same number. Example for one
+target of release 1:
 
 ```sh
-python3 updates/release.py --bundle dist/nym-browser \
+python3 updates/release.py --platform linux-x86_64 --bundle dist/nym-browser \
   --key /offline/nym/signing.pem --version 1 --output dist/release-1
 ```
 
-The output directory must not exist. The signer derives the public key,
-adds it and the release number as `nym-browser/release.json` **only in the
-archive**, signs the exact manifest bytes, and verifies its signature.
-The input stays unsigned. Discard output if any command fails. After
-source, license and release review, attach exactly these three generated
-assets to the same GitHub release in `CloudWaddie/nym-browser`:
+The output directory must not exist. The signer signs the exact manifest
+bytes and verifies its signature. It embeds the public key and release number
+as `nym-browser/release.json` only in the Linux archives. The input stays
+unsigned. Discard output if any command fails.
 
-* `nym-browser-linux-x86_64.tar.gz`
-* `manifest.json` (platform, version, byte size, SHA-256)
-* `manifest.json.sig` (raw detached Ed25519 signature)
+For all five targets, put the five `unsigned-<platform>.tar.gz` files in
+`builds/` on the Linux signing machine and run `python3 -m updates.release_set
+--version 1 --key /offline/nym/signing.pem`. After the first release, also
+pass `--previous DIR` pointing at the last Linux x86-64 manifest and signature.
+After source, license and release review, attach the 15 files from `release/`
+to the same GitHub release in `CloudWaddie/nym-browser`.
 
 Mark the complete stable release as latest. Never upload the private key.
 The tool neither publishes nor contacts GitHub.
 
 ## First installation
 
-Obtain all three assets and an independently authenticated public key.
+Download the archive, its manifest and the matching `<manifest>.sig` from
+the same release. Linux x86-64 retains the original updater filenames.
+
+| Platform | Archive | Manifest |
+| --- | --- | --- |
+| `linux-x86_64` | `nym-browser-linux-x86_64.tar.gz` | `manifest.json` |
+| `linux-aarch64` | `nym-browser-linux-aarch64.tar.gz` | `manifest-linux-aarch64.json` |
+| `windows-x86_64` | `nym-browser-windows-x86_64.zip` | `manifest-windows-x86_64.json` |
+| `macos-x86_64` | `nym-browser-macos-x86_64.tar.gz` | `manifest-macos-x86_64.json` |
+| `macos-aarch64` | `nym-browser-macos-aarch64.tar.gz` | `manifest-macos-aarch64.json` |
+
+Obtain an independently authenticated public key.
 In a fresh user-owned directory, check the key fingerprint against the one
 obtained independently, **not** a value supplied with the download:
 
@@ -108,31 +121,41 @@ obtained independently, **not** a value supplied with the download:
 openssl pkey -pubin -in public.pem -outform DER | sha256sum
 ```
 
-Then verify before extracting. Check the signed release number against the
+Then verify before extracting. These examples use a POSIX shell, OpenSSL 3
+and Python 3.12+. Change `platform` to match the table. Check the signed release number against the
 expected current release; a valid signature alone does not prove freshness.
 
 ```sh
 set -e
+export platform=linux-x86_64
+manifest="manifest-$platform.json"
+if [ "$platform" = linux-x86_64 ]; then manifest=manifest.json; fi
+export manifest
 openssl pkeyutl -verify -pubin -inkey public.pem -rawin \
-  -in manifest.json -sigfile manifest.json.sig
+  -in "$manifest" -sigfile "$manifest.sig"
 python3 - <<'PY'
-import hashlib, json, pathlib
-data = json.loads(pathlib.Path("manifest.json").read_bytes())
-archive = pathlib.Path("nym-browser-linux-x86_64.tar.gz")
+import hashlib, json, os, pathlib
+platform = os.environ["platform"]
+data = json.loads(pathlib.Path(os.environ["manifest"]).read_bytes())
+ext = "zip" if platform == "windows-x86_64" else "tar.gz"
+archive = pathlib.Path(f"nym-browser-{platform}.{ext}")
 with archive.open("rb") as f:
     digest = hashlib.file_digest(f, "sha256").hexdigest()
-if (data["platform"], data["size"], data["sha256"]) != ("linux-x86_64", archive.stat().st_size, digest):
+if (data["platform"], data["size"], data["sha256"]) != (platform, archive.stat().st_size, digest):
     raise SystemExit("Unexpected platform, archive size or digest")
 print("Verified Nym release", data["version"])
 PY
 ```
 
-```sh
-tar -xzf nym-browser-linux-x86_64.tar.gz
-./nym-browser/nym-browser
-```
+Extract the entire archive into a fresh directory and use the
+[launcher for your platform](../README.md#build-and-run). The release
+signature is independent of OS publisher verification: the Windows build
+does not have an Authenticode signature from this project, and the Mac
+application is ad-hoc signed, not notarized. Your OS may block it.
+Windows and macOS require manual upgrades. Verify the new package, close
+the browser and replace the old package, leaving the profile outside it.
 
-## Runtime and recovery
+## Linux automatic updates and recovery
 
 Use Python 3.12+, OpenSSL 3, curl 8.4+ with UnixSockets, `flock`, and a
 filesystem supporting `renameat2(RENAME_EXCHANGE)`. The entire application

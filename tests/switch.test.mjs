@@ -6,7 +6,7 @@ import vm from "node:vm";
 const source = await readFile(new URL("../browser/Nym.sys.mjs", import.meta.url), "utf8");
 const win = { document: { hasFocus: () => true }, gBrowser: { selectedBrowser: { browsingContext: {} } } };
 
-async function browser({ signed = false } = {}) {
+async function browser({ signed = false, os = "Linux" } = {}) {
   const clients = [];
   const addresses = [];
   const prompts = [];
@@ -35,6 +35,7 @@ async function browser({ signed = false } = {}) {
   const context = vm.createContext({
     Ci: {},
     Services: {
+      appinfo: { OS: os },
       prefs,
       prompt: { promptPassword(_win, _title, _text, phrase) {
         prompts.push(true);
@@ -65,6 +66,7 @@ async function browser({ signed = false } = {}) {
           return update;
         }
         const client = {
+          command,
           mode: args.at(-1),
           args,
           stdin: {
@@ -118,6 +120,40 @@ async function connect({ controller, clients }, mode) {
   client.send({ ready: `file:///tmp/nym-${mode}/socks`, endpoints: { exit: mode } });
   await tick();
 }
+
+test("native launchers accept only the authenticated endpoint for their platform", async () => {
+  const pipe = "\\\\.\\pipe\\nym-" + "a".repeat(32);
+  const socket = "file:///tmp/nym-session/socks";
+  for (const [os, helper, ready, blocked] of [
+    ["WINNT", "/bundle/Browser\\network\\nym-route\\nym-route.exe", pipe, "\\\\.\\pipe\\"],
+    ["Darwin", "/bundle/Resources/network/nym-route/nym-route", socket, "file:///dev/null"],
+  ]) {
+    const { controller, clients, addresses, states, updates } = await browser({ signed: true, os });
+    const pending = controller.connect("fast", win);
+    await tick();
+    const client = clients[0];
+    assert.equal(client.command, helper);
+    assert.deepEqual([...client.args], ["fast"]);
+    client.send({ ready });
+    await tick();
+    assert.equal(addresses.at(-1), blocked);
+    await login(client);
+    for (const invalid of ["127.0.0.1", ready === pipe ? socket : pipe, ready + "/other"]) {
+      client.send({ ready: invalid });
+      await tick();
+      assert.equal(addresses.at(-1), blocked);
+    }
+    client.send({ ready });
+    await tick();
+    assert.equal(addresses.at(-1), ready);
+    assert.equal(states.at(-1).update.status, "unsupported");
+    assert.equal(updates.length, 0);
+    controller.disconnect();
+    client.send({ error: "unavailable" });
+    await pending;
+    assert.equal(addresses.at(-1), blocked);
+  }
+});
 
 async function updateSettings({ controller, context }) {
   const settings = {};

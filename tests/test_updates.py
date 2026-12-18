@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from updates import release, update
+from updates import release, release_set, update
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "updates"
 
@@ -181,6 +181,38 @@ class UpdateTests(unittest.TestCase):
             (self.root / update.RELEASE).write_text(json.dumps(marker))
             self.assertEqual(self.run_update("check"), {"status": "unsupported"})
             self.assertEqual(self.requests, [])
+
+    def test_release_set_keeps_each_archive_with_its_own_manifest(self):
+        builds = self.work / "builds"
+        builds.mkdir()
+        expected = set()
+        for platform in release.PLATFORMS:
+            bundle = self.work / platform
+            if platform.startswith("linux-"):
+                shutil.copytree(self.source, bundle)
+            else:
+                base = "Nym Browser.app/Contents/MacOS"
+                names = (
+                    ("nym-browser.exe", "Browser/nym-bin.exe")
+                    if platform == release.WINDOWS
+                    else (f"{base}/nym-browser", f"{base}/nym-bin")
+                )
+                for name in names:
+                    (bundle / name).parent.mkdir(exist_ok=True, parents=True)
+                    (bundle / name).touch(mode=0o755)
+            with tarfile.open(builds / f"unsigned-{platform}.tar.gz", "w:gz") as tar:
+                tar.add(bundle, arcname="nym-browser")
+            expected.update(update.asset_names(platform))
+        release_set.sign_all(builds, 4, self.key, self.assets)
+        self.assertEqual({item.name for item in self.assets.iterdir()}, expected)
+        self.assertEqual(len(expected), 15)
+        for platform in release.PLATFORMS:
+            filename, manifest, _ = update.asset_names(platform)
+            meta = json.loads((self.assets / manifest).read_bytes())
+            self.assertEqual(meta["platform"], platform)
+            self.assertEqual(meta["version"], 4)
+            with (self.assets / filename).open("rb") as stream:
+                update.verify_archive(stream, meta)
 
     def test_manual_archives_are_signed_without_an_updater(self):
         self.package(1, self.assets, platform="linux-x86_64")

@@ -1,7 +1,7 @@
 # Nym Browser
 
 Nym Browser routes browser traffic through the [Nym network](https://nym.com/)
-without changing how other applications connect. The Linux x86-64 browser
+without changing how other applications connect. The browser
 uses a hardened Firefox base, a native settings pane, a route inspector
 and a private SOCKS proxy. It does not connect to Tor.
 
@@ -11,19 +11,32 @@ NymVPN subscription. End-to-end testing with a paid account is still pending.
 
 ## Build and run
 
-Use a regular Linux account with Python 3.12 or later at `/usr/bin/python3`,
-[uv](https://docs.astral.sh/uv/), stable [Rust](https://rustup.rs/), a C/C++
-toolchain, CMake, pkg-config, Cairo and the desktop libraries needed by Firefox.
+Build on the target operating system and CPU. The first build downloads the
+pinned browser engine and compiles the Rust proxy. The portable application
+is the entire `dist/nym-browser/` directory.
+
+| Host | Target | Launch from `dist/nym-browser/` |
+| --- | --- | --- |
+| Windows 10 or later | `windows-x86_64` | `nym-browser.exe` |
+| macOS 15 or later, Apple Silicon | `macos-aarch64` | `Nym Browser.app` |
+| macOS 15 or later, Intel | `macos-x86_64` | `Nym Browser.app` |
+| Linux, Intel or AMD | `linux-x86_64` | `./nym-browser` |
+| Linux, ARM64 | `linux-aarch64` | `./nym-browser` |
+
+Install [uv](https://docs.astral.sh/uv/), stable [Rust](https://rustup.rs/),
+a C/C++ toolchain and CMake. On Linux, install pkg-config, the Firefox
+desktop dependencies and Python 3.12+ at `/usr/bin/python3`. On Windows use
+the MSVC toolchain and put 7-Zip on `PATH`. On macOS use the Xcode command
+line tools. The Windows and Mac builds bundle the route supervisor and do
+not require a system Python at runtime.
 
 ```sh
-uv run build.py
-./dist/nym-browser/nym-browser
+uv run --python 3.12 build.py
 ```
 
-The first build downloads the pinned browser and compiles the Rust proxy.
-The portable application is the whole `dist/nym-browser/` directory. Close
-the browser before rebuilding. Neither mode needs root, a system service,
-network namespaces or a TUN device.
+Close the browser before rebuilding. Neither mode needs administrator
+privileges, a system service, network namespaces or a TUN device.
+See [release verification](docs/updates.md#first-installation) for downloads.
 
 ## Connect
 
@@ -69,8 +82,9 @@ and block on direct browsing cannot be disabled here.
 ## Network and storage
 
 Firefox starts with a locked, unusable proxy. The browser enables a private
-Unix socket only after the helper checks the subscription and completes a
-TLS request to `nym.com` through that socket. A failed switch or helper exit
+Unix socket (Linux and macOS) or a local, user-only named pipe (Windows)
+only after the helper checks the subscription, confirms the server process
+and completes a TLS request to `nym.com`. A failed switch or helper exit
 leaves browsing blocked. Direct proxy fallback, browser DNS, WebRTC and
 HTTP/3 are disabled.
 
@@ -80,8 +94,13 @@ your network operator can observe connections to those services. The browser
 does not protect external applications, downloaded files opened elsewhere
 or a compromised local account.
 
-The profile and private device data live under `$XDG_DATA_HOME/nym-browser`
-(default `~/.local/share/nym-browser`). Treat `accounts/` as sensitive: it
+Profile and device data locations:
+
+* Linux: `$XDG_DATA_HOME/nym-browser` (default `~/.local/share/nym-browser`)
+* Windows: `%LOCALAPPDATA%\NymBrowser`
+* macOS: `~/Library/Application Support/NymBrowser`
+
+Treat `accounts/` as sensitive: it
 contains device keys and bandwidth credentials. The browser does not write
 the access code to this directory.
 
@@ -96,16 +115,19 @@ comparison using the commits in [upstream.json](upstream.json).
   propose pin changes for review. Nym SDK versions are locked separately in
   [proxy/Cargo.lock](proxy/Cargo.lock). The [build adapters](proxy/prepare.py)
   align the NymVPN account crates with the SDK and replace the SDK's local TCP
-  listener with a Unix socket.
+  listener with a private socket or pipe.
 * [Build and release Nym Browser](.github/workflows/release.yml) runs manually
   from Actions. It produces an unsigned build by default. See the
   [release setup](docs/updates.md#github-actions) before enabling publication.
-* [Signed releases](docs/updates.md) check for updates through a verified
+* [Signed Linux releases](docs/updates.md) check for updates through a verified
   Nym route. Click **Download** in the browser notification to install the
   verified update at the next launch. Dismiss it to keep browsing.
+  Windows and macOS users must verify and install new packages manually.
   Local builds are unsigned: update the checkout and rebuild instead.
 
-Run the following after building:
+The [native test workflow](.github/workflows/verify.yml) checks the packaged
+launcher, login page, proxy and both authentication gates on every target.
+Run the following on Linux after building:
 
 ```sh
 cargo test --locked --release --manifest-path proxy/Cargo.toml --target-dir .cache/target
