@@ -30,6 +30,10 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
       Nym.connect(data, win);
     } else if (name === "Nym:Disconnect") {
       Nym.disconnect();
+    } else if (name === "Nym:NewTab" && win.document.hasFocus()) {
+      if (data === "search") win.gURLBar.select();
+      if (data === "route") win.document.getElementById("nym-route").doCommand();
+      if (data === "settings") win.openPreferences("paneNym");
     }
   }
 

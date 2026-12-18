@@ -58,6 +58,13 @@ Logging out does not remove the device from your NymVPN account.
   <img src="docs/media/login.png" alt="Sign-in screen with a masked example code and all 24 words counted" width="49%">
 </p>
 
+Once the route is ready, the new tab shows the active mode. Select
+**Connected via Mixnet** or **Connected via Fast** to inspect the route.
+The search box focuses the browser’s address bar. The wallpaper is bundled
+with the browser, so opening a tab doesn’t fetch it from the network.
+
+<img src="docs/media/new-tab.png" alt="Nym Browser new tab with an aurora over a mountain valley, search and a simulated Mixnet connection" width="872">
+
 | Mode | Route |
 | --- | --- |
 | Mixnet (defaults) | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |

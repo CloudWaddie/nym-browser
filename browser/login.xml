@@ -19,3 +19,25 @@
     </html:div>
   </html:dialog>
 </html:template>
+<html:template id="nym-progress-template">
+  <html:dialog class="nym-scene" id="nym-signin" aria-labelledby="nym-step" aria-describedby="nym-detail">
+    <html:div class="nym-waves" aria-hidden="true"/>
+    <html:div class="nym-result">
+      <html:div class="nym-orbit" aria-hidden="true">
+        <html:div class="nym-core">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+            <path class="nym-check" pathLength="1" d="M10 25l9 9 19-21"/>
+            <path class="nym-key" d="M25 28a12 12 0 1 0-6-6L6 35v7h8v-5h5v-4z M32 16h.5"/>
+            <path class="nym-alert" d="M24 10v18m0 8v1"/>
+          </svg>
+        </html:div>
+      </html:div>
+      <html:div role="status" aria-atomic="true">
+        <html:h2 id="nym-step"/>
+        <html:p id="nym-detail"/>
+      </html:div>
+      <html:button id="nym-retry" type="button" hidden="hidden"/>
+      <html:button id="nym-cancel" type="button">Cancel</html:button>
+    </html:div>
+  </html:dialog>
+</html:template>

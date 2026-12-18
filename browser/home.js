@@ -4,6 +4,8 @@ window.addEventListener("NymState", ({ detail: { phase, mode, error, authenticat
   const online = phase === "connected";
   const busy = phase === "connecting" && !awaitingCode;
   const name = mode === "mixnet" ? "Mixnet" : "Fast";
+  el("start").hidden = !online;
+  el("route").textContent = online ? `Connected via ${name}` : "";
   el("home").hidden = online;
   el("home").classList.toggle("nym-scene", !authenticated && !online);
   el("home").classList.toggle("nym-busy", busy);

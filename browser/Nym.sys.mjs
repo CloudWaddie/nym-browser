@@ -345,6 +345,7 @@ class NymConnection {
             }
             session.code = code;
             this.#publish("connecting", { mode });
+            win.NymLogin?.follow?.(this, mode);
             await proc.stdin.write(profile + code + "\n");
           } else if (message.authenticated && (session.code || this.#code)) {
             this.#code = session.code || this.#code;
@@ -373,7 +374,8 @@ class NymConnection {
         }
         this.#session = null;
         this.#route(blocked);
-        this.#publish("offline", { error: errors[session.error] || errors.unavailable });
+        const errorKind = Object.hasOwn(errors, session.error) ? session.error : "unavailable";
+        this.#publish("offline", { error: errors[errorKind], errorKind });
       }
     }
   }

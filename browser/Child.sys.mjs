@@ -8,6 +8,8 @@ export class AboutMullvadBrowserChild extends JSWindowActorChild {
         this.sendAsyncMessage("Nym:Connect", action === "fallback" ? "mixnet" : this.mode);
       } else if (action === "disconnect") {
         this.sendAsyncMessage("Nym:Disconnect");
+      } else if (action === "search" || action === "route" || action === "settings") {
+        this.sendAsyncMessage("Nym:NewTab", action);
       }
     }
   }

@@ -421,6 +421,73 @@ test("cancel, disconnect and navigation discard pending login input", async () =
   }
 });
 
+test("onboarding waits for a verified route and dismisses success on disconnect", async () => {
+  const { controller, clients, context, states } = await browser();
+  const { window, resolve } = loginWindow();
+  const field = new EventTarget();
+  const events = new AbortController();
+  const dialog = {
+    dataset: {}, querySelector: () => field, close() {}, show() {},
+  };
+  const request = window.NymLogin.request;
+  Object.assign(context, { window, setTimeout, clearTimeout });
+  vm.runInContext(await readFile(new URL("../browser/login.js", import.meta.url), "utf8"), context);
+  window.NymLogin.request = request;
+  window.NymLogin.open = () => ({ dialog, signal: events.signal, close: () => events.abort() });
+  controller.connect("mixnet", window);
+  await tick();
+  clients[0].send({ account: true });
+  resolve(Array(24).fill("fixture").join(" "));
+  await tick();
+  assert.equal(dialog.dataset.step, "checking");
+  clients[0].send({ ready: "file:///tmp/nym-early/socks" });
+  await tick();
+  assert.equal(dialog.dataset.step, "checking");
+  clients[0].send({ authenticated: true });
+  await tick();
+  assert.equal(dialog.dataset.step, "routing");
+  clients[0].send({ ready: "file:///tmp/nym-verified/socks" });
+  await tick();
+  assert.equal(dialog.dataset.step, "success");
+  assert.equal(states.at(-1).phase, "connected");
+  controller.disconnect();
+  assert.ok(events.signal.aborted);
+});
+
+test("quitting during entry or verification leaves a fresh login available", async () => {
+  for (const stage of ["entry", "verification"]) {
+    const { controller, clients, states, addresses } = await browser();
+    const first = loginWindow();
+    const interrupted = controller.connect("mixnet", first.window);
+    await tick();
+    clients[0].send({ account: true });
+    await tick();
+    if (stage === "verification") {
+      first.resolve(Array(24).fill("fixture").join(" "));
+      await tick();
+    }
+    controller.logout();
+    assert.ok(clients[0].closed);
+    const next = loginWindow();
+    controller.connect("mixnet", next.window);
+    await tick();
+    if (stage === "verification") clients[0].send({ authenticated: true });
+    await interrupted;
+    assert.equal(states.at(-1).awaitingCode, true);
+    assert.equal(addresses.at(-1), "file:///dev/null");
+    clients[1].send({ account: true });
+    next.resolve(Array(24).fill("fixture").join(" "));
+    await tick();
+    assert.equal(clients[1].received, Array(24).fill("fixture").join(" ") + "\n");
+    clients[1].send({ authenticated: true });
+    await tick();
+    clients[1].send({ ready: "file:///tmp/nym-restart/socks" });
+    await tick();
+    assert.equal(states.at(-1).phase, "connected");
+    controller.logout();
+  }
+});
+
 test("neither mode accepts a proxy before subscription authentication", async () => {
   for (const mode of ["mixnet", "fast"]) {
     const { controller, clients, addresses, states } = await browser();

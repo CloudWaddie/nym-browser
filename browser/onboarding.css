@@ -181,3 +181,147 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
 @keyframes nym-lift {
   from { transform: translateY(80px); }
 }
+#nym-signin[data-step] {
+  --light: #71ffbb;
+  --halo: #22ee9230;
+  --ink: #0e2421;
+  background: radial-gradient(ellipse at 50% 42%, var(--ink), #0d1314 78%);
+}
+#nym-signin[data-step="error"] {
+  --light: #ffbc9e;
+  --halo: #ff74482e;
+  --ink: #2b1c20;
+}
+#nym-signin[data-step="error"] .nym-waves {
+  filter: hue-rotate(222deg) saturate(.8);
+}
+.nym-result {
+  position: relative;
+  width: min(100%, 390px);
+  margin: auto;
+  text-align: center;
+}
+.nym-orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 140px;
+  height: 140px;
+  margin: 0 auto 20px;
+  color: var(--light);
+  background: repeating-conic-gradient(currentColor 0deg 1deg, transparent 1deg 6deg);
+  clip-path: circle();
+}
+.nym-orbit::before, .nym-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--ink), transparent 32%, var(--ink) 66%);
+}
+.nym-orbit::after {
+  inset: 6px;
+  background: radial-gradient(closest-side, var(--halo), var(--ink));
+  box-shadow: 0 0 8px 2px var(--ink);
+}
+.nym-core {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  background: var(--ink) url("chrome://browser/content/nym/nym.svg") center / 38px no-repeat;
+  box-shadow: 0 0 0 1px var(--light), 0 0 25px var(--halo), inset 0 0 24px var(--halo);
+}
+.nym-core svg { width: 46px; }
+.nym-core path { display: none; }
+[data-step="success"] .nym-check,
+[data-step="error"][data-invalid] .nym-key,
+[data-step="error"]:not([data-invalid]) .nym-alert { display: block; }
+:is([data-step="error"], [data-step="success"]) .nym-core { background-image: none; }
+#nym-signin[data-step="success"] {
+  pointer-events: none;
+  z-index: 20;
+}
+[data-step="success"] .nym-core {
+  color: #073422;
+  background: var(--light);
+}
+#nym-step {
+  margin: 0 0 9px;
+  font: 500 clamp(24px, 5vw, 32px)/1.2 NymSpace, sans-serif;
+  letter-spacing: -.035em;
+}
+#nym-detail {
+  font: inherit;
+  color: #c2cbc9;
+  margin: auto;
+  max-width: 330px;
+  text-wrap: balance;
+}
+#nym-signin #nym-retry {
+  width: min(260px, 100%);
+  min-height: 46px;
+  margin-top: 26px;
+  border-radius: 8px;
+  background: var(--light);
+  color: var(--ink);
+  font-weight: 600;
+}
+#nym-signin #nym-retry:hover { background: #ffd4be; }
+#nym-signin #nym-cancel:not([hidden]) {
+  display: block;
+  margin: 18px auto 0;
+  padding: 8px 18px;
+  border-radius: 7px;
+  background: transparent;
+  color: #c2cbc9;
+  font-size: 14px;
+}
+#nym-signin #nym-cancel:hover { background: #ffffff12; }
+#nym-signin .nym-result button:focus-visible {
+  outline: 2px solid var(--light);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nym-result { animation: nym-arrive .38s ease-out; }
+  [data-step="checking"] .nym-orbit::before,
+  [data-step="routing"] .nym-orbit::before { animation: nym-spin 1.6s linear infinite; }
+  [data-step="routing"] .nym-orbit::before { animation-duration: .85s; }
+  [data-step="checking"] .nym-core,
+  [data-step="routing"] .nym-core { animation: nym-breathe 1.6s ease-in-out infinite; }
+  [data-step="success"] .nym-core { animation: nym-pop .62s cubic-bezier(.22,.9,.3,1.38); }
+  [data-step="success"] .nym-check {
+    stroke-dasharray: 1;
+    animation: nym-tick .44s .18s ease-out backwards;
+  }
+  [data-step="success"] .nym-result::before {
+    content: "";
+    position: absolute;
+    top: 70px;
+    left: 50%;
+    width: 120px;
+    height: 120px;
+    translate: -50% -50%;
+    border-radius: 50%;
+    box-shadow: 0 0 8px var(--halo), inset 0 0 10px var(--halo);
+    animation: nym-bloom 1.4s ease-out both;
+  }
+  #nym-signin[data-step="success"] { animation: nym-release .46s 1.26s both; overflow: clip; }
+  [data-step="error"] .nym-core { animation: nym-nudge .48s ease-out; }
+  [data-step="error"] .nym-orbit::before { animation: nym-spin 16s linear infinite; }
+  [data-step="error"] #nym-retry { animation: nym-arrive .4s .08s backwards; }
+}
+@keyframes nym-spin { to { transform: rotate(1turn); } }
+@keyframes nym-breathe {
+  50% { transform: scale(.85); box-shadow: 0 0 0 1px var(--light), 0 0 30px 8px var(--halo), inset 0 0 36px var(--halo); }
+}
+@keyframes nym-tick { from { stroke-dashoffset: 1; } }
+@keyframes nym-pop { from { transform: scale(.55); } }
+@keyframes nym-bloom { to { transform: scale(14); opacity: 0; } }
+@keyframes nym-release { to { opacity: 0; } }
+@keyframes nym-nudge {
+  20%, 60% { transform: translateX(-5px) rotate(-6deg); }
+  40%, 80% { transform: translateX(4px) rotate(4deg); }
+}
