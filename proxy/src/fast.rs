@@ -5,6 +5,7 @@ use nym_network_defaults::{
     NymNetworkDetails,
     wireguard::{WG_METADATA_PORT, WG_TUN_DEVICE_IP_ADDRESS_V4},
 };
+use nym_sdk::mixnet::ed25519;
 use nym_sdk_session::{GatewaySpec, HopConfig, Session, SessionConfig};
 use nym_smoldvpn::{PeerConfig, ProviderCredentialSource, TopupConfig, Tunnel, TunnelBuilder};
 use serde_json::json;
@@ -31,11 +32,27 @@ fn peer(hop: HopConfig) -> PeerConfig {
     }
 }
 
+fn selected_gateways(line: &str) -> Result<(GatewaySpec, GatewaySpec)> {
+    let (entry, exit) = line.trim().split_once(' ').context("gateway")?;
+    let entry = ed25519::PublicKey::from_base58_string(entry)?;
+    let exit = ed25519::PublicKey::from_base58_string(exit)?;
+    ensure!(entry != exit);
+    Ok((GatewaySpec::Identity(entry), GatewaySpec::Identity(exit)))
+}
+
 pub async fn serve(
     socket: PathBuf,
     sender: BandwidthControllerRequestSender,
     cancel: CancellationToken,
+    select: bool,
 ) -> Result<()> {
+    let (entry, exit) = if select {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        selected_gateways(&line)?
+    } else {
+        (GatewaySpec::Random, GatewaySpec::Random)
+    };
     let mut config = SessionConfig::new(
         nym_vpn_account::generate_mnemonic()?,
         NymNetworkDetails::new_mainnet(),
@@ -44,9 +61,7 @@ pub async fn serve(
     .with_bandwidth_provider(Arc::new(sender));
     config.reuse_registrations = false;
     let session = Session::new(config, cancel.child_token()).await?;
-    let reg = session
-        .register_two_hop(&GatewaySpec::Random, &GatewaySpec::Random)
-        .await?;
+    let reg = session.register_two_hop(&entry, &exit).await?;
     let exit = reg.exit.context("exit")?;
     ensure!(reg.entry.gateway_identity != exit.gateway_identity);
     let endpoints = json!({"entry": reg.entry.gateway_identity.to_string(), "exit": exit.gateway_identity.to_string()});
@@ -144,6 +159,22 @@ async fn proxy(mut stream: Stream, tunnel: &Tunnel) -> Result<()> {
         };
     }
     Ok(())
+}
+
+#[test]
+fn selected_pair_uses_exact_distinct_gateway_identities() {
+    let entry = "5XjrYTRu5j5npwtMenq5vanVtDBREu3iX5yymS8qxnu9";
+    let exit = "5ZWdDN9pQ18vYkYYs5ZERh4P4JLtMiijscZ6FvwSfVxR";
+    let (GatewaySpec::Identity(first), GatewaySpec::Identity(last)) =
+        selected_gateways(&format!("{entry} {exit}\n")).unwrap()
+    else {
+        panic!("expected exact identities");
+    };
+    assert_eq!(first.to_string(), entry);
+    assert_eq!(last.to_string(), exit);
+    assert!(selected_gateways(&format!("{entry} {entry}")).is_err());
+    assert!(selected_gateways("NL CH").is_err());
+    assert!(selected_gateways("").is_err());
 }
 
 #[tokio::test]

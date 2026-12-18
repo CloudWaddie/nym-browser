@@ -7,6 +7,7 @@ const blocked = windows ? "\\\\.\\pipe\\" : "file:///dev/null";
 const privateRoute = windows ? /^\\\\\.\\pipe\\nym-[0-9a-f]{32}$/ : /^file:\/\/\/tmp\/nym-[\w-]+\/socks$/;
 const proxy = "network.proxy.socks";
 const profilePref = "nym.mixnet.options";
+const fastPref = "nym.fast.countries";
 const checkInterval = 6 * 60 * 60 * 1000;
 const retryInterval = 15 * 60 * 1000;
 const errors = {
@@ -54,6 +55,7 @@ class NymConnection {
   #listeners = new Set();
   #session = null;
   #code = "";
+  #countries;
   #pendingUpdate;
   #state = { phase: "offline", mode: "mixnet", authenticated: false, update: initialUpdate };
 
@@ -67,6 +69,7 @@ class NymConnection {
     this.#state = {
       mode: this.#state.mode, phase, authenticated: !!this.#code,
       mixnet: this.#session?.mixnet,
+      countries: this.#countries,
       update: this.#state.update.status === "staged" ? this.#state.update : initialUpdate,
       ...extra,
     };
@@ -115,11 +118,39 @@ class NymConnection {
 
   logout() {
     this.#code = "";
+    this.#countries = undefined;
     this.disconnect();
   }
 
   get options() {
     return JSON.parse(Services.prefs.getStringPref(profilePref, "{}"));
+  }
+
+  routeOptions(mode = this.#state.mode) {
+    return mode === "mixnet" ? this.options :
+      JSON.parse(Services.prefs.getStringPref(fastPref, "{}"));
+  }
+
+  chooseCountry(role, code, win) {
+    if (!this.#code || this.#state.phase === "connecting" ||
+        !["entry", "exit"].includes(role) ||
+        (code !== "" && !this.#countries?.[role]?.includes(code))) {
+      return;
+    }
+    const options = this.routeOptions();
+    const key = `route.${role}_country`;
+    if ((options[key] || "") === code) {
+      return;
+    }
+    if (code) {
+      options[key] = code;
+    } else {
+      delete options[key];
+    }
+    const { mode } = this.#state;
+    this.#save(options, mode === "mixnet" ? profilePref : fastPref);
+    this.disconnect();
+    this.connect(mode, win);
   }
 
   async validateOptions(options) {
@@ -134,18 +165,27 @@ class NymConnection {
     return JSON.parse(result).error;
   }
 
-  saveOptions(options, win) {
-    const previous = Services.prefs.getStringPref(profilePref, "{}");
+  #save(options, pref) {
+    const previous = Services.prefs.getStringPref(pref, "{}");
     const next = JSON.stringify(options);
     if (previous === next) {
-      return;
+      return false;
     }
     if (Object.keys(options).length) {
-      Services.prefs.setStringPref(profilePref, next);
+      Services.prefs.setStringPref(pref, next);
     } else {
-      Services.prefs.clearUserPref(profilePref);
+      Services.prefs.clearUserPref(pref);
     }
-    if (this.#session && this.#state.mode === "mixnet" && this.#code) {
+    return true;
+  }
+
+  saveOptions(options, win) {
+    if (this.#save(options, profilePref) && this.#state.mode === "mixnet" && this.#code) {
+      this.#countries = undefined;
+      if (!this.#session) {
+        this.#publish("offline");
+        return;
+      }
       this.disconnect();
       this.connect("mixnet", win);
     }
@@ -213,17 +253,20 @@ class NymConnection {
       return;
     }
     this.#stop(this.#session);
+    if (this.#state.mode !== mode) {
+      this.#countries = undefined;
+    }
     const session = {};
     this.#session = session;
     try {
       this.#route(blocked);
       let profile = "";
-      if (mode === "mixnet") {
-        try {
-          const options = this.options;
-          if (Object.keys(options).length) {
-            profile = JSON.stringify(options) + "\n";
-          }
+      try {
+        const options = this.routeOptions(mode);
+        if (Object.keys(options).length) {
+          profile = JSON.stringify(options) + "\n";
+        }
+        if (mode === "mixnet") {
           session.mixnet = {
             direct: !!options["traffic.disable_mix_hops"],
             deterministic: !!options["traffic.deterministic_route_selection"],
@@ -231,10 +274,10 @@ class NymConnection {
             loop: !options["cover_traffic.disable_loop_cover_traffic_stream"],
             anonymous: options["socks.send_anonymously"] !== false,
           };
-        } catch {
-          session.error = "settings";
-          return;
         }
+      } catch {
+        session.error = "settings";
+        return;
       }
       this.#publish("connecting", { mode });
       const origin = win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal;
@@ -297,7 +340,10 @@ class NymConnection {
             delete session.code;
             session.authenticated = true;
             this.#publish("connecting", { mode });
+          } else if (session.authenticated && message.countries) {
+            this.#countries = message.countries;
           } else if (session.authenticated && privateRoute.test(message.ready)) {
+            this.#countries = message.endpoints?.countries;
             this.#route(message.ready);
             session.address = message.ready;
             this.#publish("connected", { endpoints: message.endpoints });
@@ -312,6 +358,7 @@ class NymConnection {
       if (this.#session === session) {
         if (["invalid", "subscription", "devices"].includes(session.error)) {
           this.#code = "";
+          this.#countries = undefined;
         }
         this.#session = null;
         this.#route(blocked);

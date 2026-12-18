@@ -126,6 +126,130 @@ class MixnetTests(unittest.TestCase):
 
 
 class NetworkTests(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def fast_gateway(key, country, works=True):
+        return {
+            "identity_key": key,
+            "location": {"two_letter_iso_country_code": country},
+            "lewes_protocol_details": {"content": {"enabled": True}},
+            "last_probe": {"outcome": {"wg": {"can_handshake": works}}},
+        }
+
+    def test_picker_only_offers_distinct_compatible_gateways(self):
+        gateways = [
+            self.fast_gateway("a", "NL"),
+            self.fast_gateway("b", "CH"),
+            self.fast_gateway("c", "US", False),
+        ]
+        countries = {}
+        self.assertIsNone(mixnet.pick_route(None, gateways, countries=countries))
+        self.assertEqual(countries, {"entry": ["CH", "NL"], "exit": ["CH", "NL"]})
+        options = {"route.exit_country": "CH"}
+        self.assertEqual(
+            mixnet.pick_route(None, gateways, options, countries=countries)[:2],
+            ("a", "b"),
+        )
+        self.assertEqual(countries, {"entry": ["NL"], "exit": ["CH", "NL"]})
+        options["route.entry_country"] = "CH"
+        with self.assertRaises(IndexError):
+            mixnet.pick_route(None, gateways, options)
+        gateways.append(self.fast_gateway("d", "CH"))
+        self.assertEqual(
+            set(mixnet.pick_route(None, gateways, options)[:2]), {"b", "d"}
+        )
+
+    def test_picker_respects_mixnet_roles_and_pins(self):
+        gateways = [
+            dict(g, location={"two_letter_iso_country_code": country})
+            for g, country in zip(MixnetTests.gateways, ["NL", "CH", "GB", "AU"])
+        ]
+        nodes = [
+            node("entry"),
+            node("exit", exit=True),
+            node("insecure", tls=False),
+            node("only"),
+        ]
+        countries = {}
+        options = {"route.entry_id": "entry", "route.entry_country": "GB"}
+        with self.assertRaises(IndexError):
+            mixnet.pick_route(nodes, gateways, options, countries=countries)
+        self.assertEqual(countries, {"entry": ["NL"], "exit": []})
+
+    async def test_selected_fast_pair_is_checked_before_browsing(self):
+        gateways = [self.fast_gateway("a", "NL"), self.fast_gateway("b", "CH")]
+        client = Mock(pid=27)
+        client.stdin.drain = AsyncMock()
+        options = {"route.exit_country": "CH"}
+        with (
+            patch("route.directory", return_value=gateways),
+            patch("route.report"),
+            patch("route.probe") as probe,
+        ):
+            client.stdout.readline = AsyncMock(
+                side_effect=[
+                    b'{"authenticated":true}',
+                    b'{"entry":"b","exit":"a"}',
+                    b'{"authenticated":true}',
+                    b'{"entry":"a","exit":"b"}',
+                    b'{"authenticated":true}',
+                ]
+            )
+            with self.assertRaisesRegex(RuntimeError, "no_pair"):
+                await route.establish(client, "path", "fast", options)
+            client.stdin.write.assert_called_once_with(b"a b\n")
+            probe.assert_not_awaited()
+            endpoints = await route.establish(client, "path", "fast", options)
+            self.assertEqual(endpoints["exit"]["country"], "CH")
+            self.assertEqual(endpoints["countries"]["entry"], ["NL"])
+            with self.assertRaisesRegex(RuntimeError, "no_pair"):
+                await route.establish(
+                    client, "path", "fast", {"route.exit_country": "US"}
+                )
+            probe.assert_awaited_once_with("path", 27)
+
+    async def test_fast_rejects_invalid_or_mixnet_options_before_login(self):
+        for line in (
+            b'{"route.exit_country":"sweden"}',
+            b'{"traffic.disable_mix_hops":true}',
+        ):
+            control = asyncio.StreamReader()
+            control.feed_data(line + b"\n")
+            with patch("route.report") as report:
+                await route.run("fast", control, True)
+                report.assert_called_with(error="settings")
+
+    async def test_fast_country_protocol_keeps_ready_after_authentication(self):
+        control = asyncio.StreamReader()
+        code = b"fixture " * 24 + b"\n"
+        control.feed_data(b'{"route.exit_country":"CH"}\n' + code)
+        client = Mock(pid=27, returncode=None, wait=AsyncMock())
+        client.stdin.drain = AsyncMock()
+        client.stdout.readline = AsyncMock(
+            side_effect=[
+                b'{"authenticated":true}',
+                b'{"entry":"a","exit":"b"}',
+                b'{"error":"subscription"}',
+            ]
+        )
+        gateways = [self.fast_gateway("a", "NL"), self.fast_gateway("b", "CH")]
+        with (
+            patch("route.asyncio.create_subprocess_exec", return_value=client) as start,
+            patch("route.directory", return_value=gateways),
+            patch("route.probe", return_value=True),
+            patch("route.report") as report,
+            self.assertRaisesRegex(RuntimeError, "subscription"),
+        ):
+            await route.run("fast", control, True)
+        self.assertEqual(start.call_args.args, (route.CLIENT, "fast", "--select"))
+        self.assertEqual(
+            client.stdin.write.call_args_list, [call(code), call(b"a b\n")]
+        )
+        account, auth, ready = report.call_args_list
+        self.assertEqual(account, call(account=True))
+        self.assertEqual(auth, call(authenticated=True))
+        self.assertIn("ready", ready.kwargs)
+        self.assertEqual(ready.kwargs["endpoints"]["countries"]["entry"], ["NL"])
+
     async def test_only_managed_listener_is_accepted(self):
         received = asyncio.get_running_loop().create_future()
 
