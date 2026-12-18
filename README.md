@@ -1,9 +1,15 @@
 # Nym Browser
 
 Nym Browser routes browser traffic through the [Nym network](https://nym.com/)
-without changing how other applications connect. The browser
-uses a hardened Firefox base, a native settings pane, a route inspector
-and a private SOCKS proxy. It does not connect to Tor.
+without changing how other applications connect. It uses a hardened Firefox
+base and a private SOCKS proxy. It does not connect to Tor.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/switching.png">
+  <img src="docs/media/switching.gif" alt="Switching between Mixnet and Fast in the toolbar and inspecting each route" width="872">
+</picture>
+
+*Linux browser demo with simulated connections and gateway locations.*
 
 This is an independent development build, not an official Nym release.
 It has not been audited. Both modes require an active
@@ -46,6 +52,11 @@ The code stays in memory for the session. **Disconnect** blocks browsing
 but keeps you logged in. **Settings → Nym → Log out** ends the session.
 Logging out does not remove the device from your NymVPN account.
 
+<p>
+  <img src="docs/media/login.png" alt="New tab with the Log in with NymVPN button" width="49%">
+  <img src="docs/media/route.png" alt="Route panel beside the address bar showing a simulated five-hop Mixnet route" width="49%">
+</p>
+
 | Mode | Route |
 | --- | --- |
 | Mixnet (defaults) | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
@@ -71,6 +82,8 @@ directory refreshes, delivery retries and anonymous reply blocks. The
 [option list](proxy/options.json) defines the defaults and limits shared
 by the dialog and the Rust helper. Changes are saved in the Firefox profile
 and reconnect an active Mixnet session. Fast is unaffected.
+
+![Advanced Mixnet settings showing packet timing, loop cover and packet sizes](docs/media/advanced.png)
 
 Nonstandard timing and padding can make traffic easier to distinguish.
 Disabling mix nodes sends data between gateways without mixing. Turning
