@@ -147,6 +147,10 @@ window.addEventListener("load", () => {
   });
 
   icon.addEventListener("command", toggle);
+  el("rotate").addEventListener("click", () => {
+    panel.hidePopup();
+    Nym.rotateExit(window);
+  });
   el("settings").addEventListener("click", () => {
     panel.hidePopup();
     window.openPreferences("paneNym");
@@ -293,6 +297,11 @@ window.addEventListener("load", () => {
     const mixed = mode === "mixnet" && !mixnet?.direct;
     el("status").textContent = online ? `${name} route` :
       busy ? `Connecting to ${name}…` : authenticated ? `${name} is offline` : "Nym is offline";
+    el("rotate").hidden = !online;
+    el("rotate").disabled = !endpoints?.canRotate;
+    el("rotate").title = endpoints?.canRotate
+      ? "Reconnect all tabs through a different exit. Your public IP may change."
+      : "No other exit available with these route settings";
     let options = {};
     if (authenticated && !busy) {
       try {

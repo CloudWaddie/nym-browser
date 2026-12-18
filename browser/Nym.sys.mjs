@@ -13,6 +13,7 @@ const retryInterval = 15 * 60 * 1000;
 const errors = {
   settings: "Check your advanced Mixnet settings or restore the defaults.",
   no_pair: "No two available gateways match your settings. Try another country or identity.",
+  no_alternative: "No other exit matches your settings. Change countries or reconnect to allow the previous exit.",
   invalid: "NymVPN couldn’t log in. Check your 24-word access code.",
   subscription: "An active NymVPN subscription is required.",
   devices: "NymVPN couldn’t register this browser. Check your available device slots.",
@@ -132,6 +133,13 @@ class NymConnection {
       JSON.parse(Services.prefs.getStringPref(fastPref, "{}"));
   }
 
+  rotateExit(win) {
+    const { phase, endpoints, mode } = this.#state;
+    if (phase !== "connected" || !endpoints?.canRotate || !endpoints.exit?.id) return;
+    this.disconnect();
+    this.connect(mode, win, endpoints.exit.id);
+  }
+
   chooseCountry(role, code, win) {
     if (!this.#code || this.#state.phase === "connecting" ||
         !["entry", "exit"].includes(role) ||
@@ -249,7 +257,7 @@ class NymConnection {
     }
   }
 
-  async connect(mode, win) {
+  async connect(mode, win, previousExit) {
     if (!["mixnet", "fast"].includes(mode) || (this.#session && this.#state.mode === mode)) {
       return;
     }
@@ -264,6 +272,7 @@ class NymConnection {
       let profile = "";
       try {
         const options = this.routeOptions(mode);
+        if (previousExit) options.rotate_from = previousExit;
         if (Object.keys(options).length) {
           profile = JSON.stringify(options) + "\n";
         }
@@ -355,6 +364,10 @@ class NymConnection {
           } else if (session.authenticated && message.countries) {
             this.#countries = message.countries;
           } else if (session.authenticated && privateRoute.test(message.ready)) {
+            if (previousExit && (!message.endpoints?.exit?.id || message.endpoints.exit.id === previousExit)) {
+              session.error = "no_alternative";
+              return;
+            }
             this.#countries = message.endpoints?.countries;
             this.#route(message.ready);
             session.address = message.ready;

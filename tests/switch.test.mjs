@@ -527,6 +527,33 @@ test("leaving login progress dismisses the view without disconnecting other tabs
   }
 });
 
+test("new exit blocks immediately and never saves or reuses the previous exit", async () => {
+  for (const mode of ["fast", "mixnet"]) {
+    const { controller, clients, states, addresses } = await browser();
+    controller.connect(mode, win);
+    await tick();
+    await login(clients[0]);
+    const endpoints = { exit: { id: "a".repeat(44) }, canRotate: true };
+    clients[0].send({ ready: "file:///tmp/nym-first/socks", endpoints });
+    await tick();
+    controller.rotateExit(win);
+    assert.equal(addresses.at(-1), "file:///dev/null");
+    assert.equal(clients[0].closed, true);
+    assert.equal(controller.routeOptions().rotate_from, undefined);
+    await tick();
+    clients[1].send({ account: true });
+    await tick();
+    assert.deepEqual(JSON.parse(clients[1].received.split("\n")[0]), { rotate_from: endpoints.exit.id });
+    clients[1].send({ authenticated: true });
+    await tick();
+    clients[1].send({ ready: "file:///tmp/nym-reused/socks", endpoints });
+    await tick();
+    assert.equal(states.at(-1).phase, "offline");
+    assert.equal(states.at(-1).errorKind, "no_alternative");
+    assert.equal(addresses.at(-1), "file:///dev/null");
+  }
+});
+
 test("neither mode accepts a proxy before subscription authentication", async () => {
   for (const mode of ["mixnet", "fast"]) {
     const { controller, clients, addresses, states } = await browser();
