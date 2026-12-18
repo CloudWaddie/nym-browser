@@ -97,6 +97,9 @@ comparison using the commits in [upstream.json](upstream.json).
   [proxy/Cargo.lock](proxy/Cargo.lock). The [build adapters](proxy/prepare.py)
   align the NymVPN account crates with the SDK and replace the SDK's local TCP
   listener with a Unix socket.
+* [Build and release Nym Browser](.github/workflows/release.yml) runs manually
+  from Actions. It produces an unsigned build by default. See the
+  [release setup](docs/updates.md#github-actions) before enabling publication.
 * [Signed releases](docs/updates.md) check for updates through a verified
   Nym route. Click **Download** in the browser notification to install the
   verified update at the next launch. Dismiss it to keep browsing.

@@ -1,0 +1,140 @@
+name: Build and release Nym Browser
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Increasing integer release number (1 for the first release)
+        type: string
+        required: true
+      publish:
+        description: Sign with the release key and publish as Latest
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nym-release-${{ inputs.publish && 'publish' || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.bundle.outputs.digest }}
+    steps:
+      - name: Check the release number and branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Run releases from the default branch."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[1-9][0-9]{0,15}$ ]] || (( VERSION >= 9007199254740992 )); then
+            echo "::error::Use a positive integer release number below 2^53."
+            exit 1
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and test Linux x86-64
+        run: bash .github/verify-linux.sh
+      - name: Preserve executable permissions in the unsigned bundle
+        id: bundle
+        run: |
+          tar --exclude=__pycache__ -C dist -czf unsigned.tar.gz nym-browser
+          echo "digest=$(sha256sum unsigned.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Rehearse signing with a disposable key
+        if: '!inputs.publish'
+        run: |
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$key"
+          python3 updates/release.py --version "$VERSION" --key "$key" --output "$RUNNER_TEMP/rehearsal"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unsigned-linux-x86_64
+          path: unsigned.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  publish:
+    if: inputs.publish && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: build
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: updates
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: unsigned-linux-x86_64
+      - name: Verify the build and check existing releases
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$DIGEST  unsigned.tar.gz" | sha256sum --check
+          python3 - <<'PY'
+          import tarfile
+          from updates.update import safe_member
+          with tarfile.open("unsigned.tar.gz") as archive:
+              archive.extractall("dist", filter=safe_member)
+          PY
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::error::The default branch has changed. Start a new release run."
+            exit 1
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' > tags
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | {tag_name,draft,prerelease}' > releases.jsonl
+          jq -r '"refs/tags/" + .tag_name' releases.jsonl >> tags
+          while read -r ref; do
+            if [[ "$ref" =~ ^refs/tags/v([1-9][0-9]{0,15})$ ]] && (( BASH_REMATCH[1] >= VERSION )); then
+              echo "::error::Choose a version newer than ${ref#refs/tags/}."
+              exit 1
+            fi
+          done < tags
+          if jq -se 'any(.[]; .draft == false and .prerelease == false)' releases.jsonl >/dev/null; then
+            gh release download --pattern manifest.json --pattern manifest.json.sig --dir previous
+          fi
+      - name: Sign the verified bundle
+        env:
+          SIGNING_KEY: ${{ secrets.NYM_RELEASE_KEY }}
+          FINGERPRINT: ${{ vars.NYM_RELEASE_KEY_SHA256 }}
+        run: |
+          set -o pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          actual=$(openssl pkey -in "$key" -passin pass: -pubout -outform DER | sha256sum | cut -d' ' -f1)
+          if [[ "$actual" != "$FINGERPRINT" ]]; then
+            echo "::error::The signing key does not match NYM_RELEASE_KEY_SHA256."
+            exit 1
+          fi
+          args=()
+          if [[ -d previous ]]; then args+=(--previous previous); fi
+          python3 updates/release.py --version "$VERSION" --key "$key" --output release "${args[@]}"
+      - name: Publish the complete release at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
+            --title "Nym Browser $VERSION" --generate-notes \
+            --notes "Linux x86-64. [Verify the download before installing]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/updates.md#first-installation)." \
+            release/nym-browser-linux-x86_64.tar.gz release/manifest.json release/manifest.json.sig

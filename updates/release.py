@@ -30,7 +30,7 @@ def clean_member(member):
     return member
 
 
-def package(bundle, key, version, output):
+def package(bundle, key, version, output, previous=None):
     if not valid_version(version):
         raise ValueError("Expected a positive, JS-safe integer release version")
     validate_bundle(bundle)
@@ -48,6 +48,10 @@ def package(bundle, key, version, output):
     if not public.startswith(ED25519) or len(public) != len(ED25519) + 32:
         raise ValueError("Expected an Ed25519 key")
     release = {"version": version, "key": public[len(ED25519) :].hex()}
+    if previous is not None:
+        latest = verified_manifest(previous, {"version": 1, "key": release["key"]})
+        if version <= latest["version"]:
+            raise ValueError("Release number must exceed the latest signed version")
     output.mkdir(parents=True)
     target = output / ARCHIVE
     with tarfile.open(target, "w:gz") as archive:
@@ -98,7 +102,14 @@ if __name__ == "__main__":
     parser.add_argument("--key", type=Path, required=True)
     parser.add_argument("--version", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--previous", type=Path, help="Verify the last signed manifest before signing"
+    )
     args = parser.parse_args()
     package(
-        args.bundle.resolve(), args.key.resolve(), args.version, args.output.resolve()
+        args.bundle.resolve(),
+        args.key.resolve(),
+        args.version,
+        args.output.resolve(),
+        args.previous,
     )
