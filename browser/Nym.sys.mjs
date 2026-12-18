@@ -1,7 +1,10 @@
 import { Subprocess } from "resource://gre/modules/Subprocess.sys.mjs";
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
-const blocked = "file:///dev/null";
+const windows = Services.appinfo?.OS === "WINNT";
+const mac = Services.appinfo?.OS === "Darwin";
+const blocked = windows ? "\\\\.\\pipe\\" : "file:///dev/null";
+const privateRoute = windows ? /^\\\\\.\\pipe\\nym-[0-9a-f]{32}$/ : /^file:\/\/\/tmp\/nym-[\w-]+\/socks$/;
 const proxy = "network.proxy.socks";
 const profilePref = "nym.mixnet.options";
 const checkInterval = 6 * 60 * 60 * 1000;
@@ -19,6 +22,9 @@ const errors = {
 };
 
 function updaterPath() {
+  if (windows || mac) {
+    return null;
+  }
   try {
     const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent;
     const marker = root.clone();
@@ -28,6 +34,17 @@ function updaterPath() {
     }
   } catch {}
   return null;
+}
+
+function helper(name) {
+  const bin = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent;
+  if (windows) {
+    return `${bin.path}\\network\\nym-route\\${name}.exe`;
+  }
+  if (mac) {
+    return `${bin.parent.path}/Resources/network/nym-route/${name}`;
+  }
+  return `${bin.path}/network/${name}`;
 }
 
 const updater = updaterPath();
@@ -106,9 +123,8 @@ class NymConnection {
   }
 
   async validateOptions(options) {
-    const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.path;
     const proc = await Subprocess.call({
-      command: `${root}/network/nym-browser-proxy`,
+      command: helper("nym-browser-proxy"),
       arguments: ["check-options"],
     });
     await proc.stdin.write(JSON.stringify(options) + "\n");
@@ -222,10 +238,10 @@ class NymConnection {
       }
       this.#publish("connecting", { mode });
       const origin = win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal;
-      const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.path;
+      const options = profile ? ["--settings", mode] : [mode];
       const proc = await Subprocess.call({
-        command: "/usr/bin/python3",
-        arguments: ["-E", "-s", `${root}/network/route.py`, ...(profile ? ["--settings"] : []), mode],
+        command: windows || mac ? helper("nym-route") : "/usr/bin/python3",
+        arguments: windows || mac ? options : ["-E", "-s", helper("route.py"), ...options],
       });
       session.proc = proc;
       let pending = "";
@@ -281,7 +297,7 @@ class NymConnection {
             delete session.code;
             session.authenticated = true;
             this.#publish("connecting", { mode });
-          } else if (session.authenticated && /^file:\/\/\/tmp\/nym-[\w-]+\/socks$/.test(message.ready)) {
+          } else if (session.authenticated && privateRoute.test(message.ready)) {
             this.#route(message.ready);
             session.address = message.ready;
             this.#publish("connected", { endpoints: message.endpoints });

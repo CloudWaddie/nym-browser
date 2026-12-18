@@ -1,6 +1,11 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["cairosvg==2.8.2"]
+# dependencies = [
+#   "pillow==12.2.0",
+#   "resvg-py==0.5.0",
+#   "pyinstaller==6.22.3; sys_platform != 'linux'",
+#   "certifi==2026.11.20; sys_platform != 'linux'",
+# ]
 # ///
 import hashlib
 import io
@@ -9,7 +14,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import indent
@@ -17,6 +21,7 @@ from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from browser.settings import add_settings
+from desktop import package
 from proxy.prepare import prepare
 
 ROOT = Path(__file__).resolve().parent
@@ -173,11 +178,13 @@ def search_notification(text):
     return text[:start] + "{ " + text[end:]
 
 
-def browser_prefs(text):
+def browser_prefs(text, windows=False):
     start = text.index("// mullvad-browser#19:")
     end = text.index("// mullvad-browser#87:")
     text = text[:start] + (UI / "network.js").read_text() + "\n" + text[end:]
     text = replace(text, '"about:mullvad-browser"', '"about:home"')
+    if windows:
+        text = replace(text, '"file:///dev/null"', json.dumps("\\\\.\\pipe\\"))
     return re.sub(r"https://mullvad\.net/[^\" ]+", PROJECT, text)
 
 
@@ -197,27 +204,29 @@ def browser_window(text):
     return text
 
 
-def overlay(app):
-    import cairosvg
+def overlay(app, platform):
+    import resvg_py
     from PIL import Image
 
     icon = (UI / "art/nym.svg").read_bytes()
     icons = app / "browser/chrome/icons/default"
-    (icons / "about-logo.svg").write_bytes(icon)
+    if icons.is_dir():
+        (icons / "about-logo.svg").write_bytes(icon)
     files = {
         BRAND + "about-logo.svg": icon,
         BRAND + "about-wordmark.svg": (UI / "wordmark.svg").read_bytes(),
         "chrome/devtools/skin/images/aboutdebugging-mullvadbrowser-logo.svg": icon,
     }
     for size in (16, 32, 48, 64, 128, 192, 256, 384):
-        png = cairosvg.svg2png(bytestring=icon, output_width=size, output_height=size)
+        png = resvg_py.svg_to_bytes(svg_string=icon.decode(), width=size, height=size)
         if size in (192, 384):
             files[
                 BRAND + ("about-logo.png" if size == 192 else "about-logo@2x.png")
             ] = png
         else:
             files[BRAND + f"icon{size}.png"] = png
-            (icons / f"default{size}.png").write_bytes(png)
+            if icons.is_dir():
+                (icons / f"default{size}.png").write_bytes(png)
     files[BRAND + "about.png"] = files[BRAND + "about-logo.png"]
     document = io.BytesIO()
     with Image.open(io.BytesIO(files[BRAND + "icon256.png"])) as image:
@@ -298,9 +307,13 @@ def overlay(app):
         CONTENT + "utilityOverlay.js": lambda s: replace(
             s, "https://mullvad.net/en/help/tag/mullvad-browser/", PROJECT
         ),
-        BRAND + "aboutDialog.css": lambda s: replace(s, "#0b2138", "#101414")
-        + "\n#updateDeck, #updateIcon, #releasenotes { display: none !important; }\n",
-        "defaults/preferences/000-mullvad-browser.js": browser_prefs,
+        BRAND + "aboutDialog.css": lambda s: (
+            replace(s, "#0b2138", "#101414")
+            + "\n#updateDeck, #updateIcon, #releasenotes { display: none !important; }\n"
+        ),
+        "defaults/preferences/000-mullvad-browser.js": lambda s: browser_prefs(
+            s, platform == "windows-x86_64"
+        ),
         "defaults/preferences/firefox-branding.js": lambda s: re.sub(
             r'https://(?:mullvad.net|github.com/mullvad)/[^"]+',
             PROJECT + "/releases",
@@ -334,6 +347,7 @@ def overlay(app):
             BRAND + "mullvad-branding.css",
         ),
     )
+    return {path: files[BRAND + path] for path in ("document.ico", "about-logo@2x.png")}
 
 
 def build_proxy():
@@ -351,15 +365,26 @@ def build_proxy():
         ],
         check=True,
     )
-    return CACHE / "target/release/nym-browser-proxy"
+    return (
+        CACHE
+        / "target/release"
+        / ("nym-browser-proxy.exe" if sys.platform == "win32" else "nym-browser-proxy")
+    )
 
 
 def assemble(target):
+    name = package.host()
+    print(f"Building {name}", flush=True)
     proxy = build_proxy()
-    with tarfile.open(download("engine")) as src:
-        src.extractall(target, filter="data")
-    bundle = target / "mullvad-browser"
-    app = bundle / "Browser"
+    bundle, app = package.unpack(target, download, name)
+    version = json.loads((app / "version.json").read_text())
+    platform = "macos" if name.startswith("macos-") else name
+    if (version["architecture"], version["version"], version["channel"]) != (
+        platform,
+        PINS["browser"]["version"],
+        "release",
+    ):
+        raise ValueError("Unexpected engine version, platform or channel")
     ini = (app / "application.ini").read_text()
     if f"SourceStamp={PINS['browser']['mullvad-browser']}" not in ini:
         raise ValueError("Release does not match pinned source")
@@ -377,41 +402,20 @@ def assemble(target):
     (app / "distribution/policies.json").write_text(
         '{"policies":{"DisableAppUpdate":true}}'
     )
-    for path in (
-        "application.ini",
-        "execdesktop",
-        "icons/updater.png",
-        "precomplete",
-        "removed-files",
-        "update-settings.ini",
-        "updater",
-        "updater.ini",
-        "start-mullvad-browser",
-        "start-mullvad-browser.desktop",
-    ):
+    for path in ("application.ini", "precomplete", "removed-files", "updater.ini"):
         (app / path).unlink()
-    (bundle / "start-mullvad-browser.desktop").unlink()
-    (app / "mullvadbrowser.real").rename(app / "nym-bin")
-    (app / "mullvadbrowser").unlink()
     docs = app / "MullvadBrowser/Docs"
     (docs / "ChangeLog.txt").unlink()
     docs.rename(app / "Docs")
     (app / "MullvadBrowser").rmdir()
-    overlay(app)
-    network = app / "network"
-    shutil.copytree(
-        ROOT / "network", network, ignore=shutil.ignore_patterns("__pycache__")
-    )
-    shutil.copy(proxy, network)
-    shutil.copy(ROOT / "updates/update.py", bundle)
-    (bundle / "update.py").chmod(0o755)
-    for name in ("nym-browser", "LICENSE", "README.md", "upstream.json"):
-        shutil.copy(ROOT / name, bundle)
-    (bundle / "nym-browser").chmod(0o755)
+    icons = overlay(app, name)
+    package.install(bundle, app, proxy, name, icons)
+    for path in ("LICENSE", "README.md", "upstream.json"):
+        shutil.copy(ROOT / path, bundle)
     if OUTPUT.exists():
         shutil.rmtree(OUTPUT)
     bundle.rename(OUTPUT)
-    print(OUTPUT / "nym-browser")
+    print(OUTPUT)
 
 
 if __name__ == "__main__":

@@ -30,12 +30,12 @@ jobs:
           python3 tools/upstream.py --write
           if ! git diff --quiet -- upstream.json; then
             git diff -- upstream.json
-            update=$(jq -c '{browser, engine: .downloads.engine}' upstream.json)
+            update=$(jq -c . upstream.json)
             echo "update=$update" >> "$GITHUB_OUTPUT"
           fi
       - name: Build and test the proposed pins
         if: steps.check.outputs.update
-        run: bash .github/verify-linux.sh
+        run: bash .github/verify-desktop.sh
 
   propose:
     needs: check
@@ -53,7 +53,10 @@ jobs:
         env:
           UPDATE: ${{ needs.check.outputs.update }}
         run: |
-          jq --argjson u "$UPDATE" '.browser = $u.browser | .downloads.engine = $u.engine' upstream.json > pins.json
+          jq --argjson u "$UPDATE" '
+            .browser = $u.browser |
+            .downloads += ($u.downloads | {engine, "engine-linux-aarch64", "engine-windows-x86_64", "engine-macos"})
+          ' upstream.json > pins.json
           mv pins.json upstream.json
       - uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
         with:
@@ -62,7 +65,8 @@ jobs:
           commit-message: Update Mullvad Browser to ${{ fromJSON(needs.check.outputs.update).browser.version }}
           title: Update Mullvad Browser to ${{ fromJSON(needs.check.outputs.update).browser.version }}
           body: |
-            Verified the [stable Linux x86_64 release](https://github.com/mullvad/mullvad-browser/releases/tag/${{ fromJSON(needs.check.outputs.update).browser.version }}) signature, version, platform, channel and source stamp.
+            Verified [stable release](https://github.com/mullvad/mullvad-browser/releases/tag/${{ fromJSON(needs.check.outputs.update).browser.version }}) signatures and signed checksums for Linux x86_64 and ARM64, Windows x86_64, and macOS.
+            Checked the version, platform, channel and source stamp in both Linux bundles.
             [Build and test results](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
             Review the source changes and test the routes before merging. No release is published.

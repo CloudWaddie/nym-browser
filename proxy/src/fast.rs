@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use nym_bandwidth_controller::{TicketType, requests::BandwidthControllerRequestSender};
+use nym_browser_ipc::{Listener, Stream};
 use nym_network_defaults::{
     NymNetworkDetails,
     wireguard::{WG_METADATA_PORT, WG_TUN_DEVICE_IP_ADDRESS_V4},
@@ -14,8 +15,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional},
-    net::{UnixListener, UnixStream},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     time::timeout,
 };
 use tokio_util::sync::CancellationToken;
@@ -36,12 +36,13 @@ pub async fn serve(
     sender: BandwidthControllerRequestSender,
     cancel: CancellationToken,
 ) -> Result<()> {
-    let config = SessionConfig::new(
+    let mut config = SessionConfig::new(
         nym_vpn_account::generate_mnemonic()?,
         NymNetworkDetails::new_mainnet(),
-        socket.parent().context("socket")?.into(),
+        std::env::var_os("HOME").context("home")?.into(),
     )
     .with_bandwidth_provider(Arc::new(sender));
+    config.reuse_registrations = false;
     let session = Session::new(config, cancel.child_token()).await?;
     let reg = session
         .register_two_hop(&GatewaySpec::Random, &GatewaySpec::Random)
@@ -63,7 +64,7 @@ pub async fn serve(
             .await?,
     );
     tunnel.await_established(Duration::from_secs(20)).await?;
-    let listener = UnixListener::bind(socket)?;
+    let mut listener = Listener::bind(socket)?;
     println!("{endpoints}");
     loop {
         let (stream, _) = listener.accept().await?;
@@ -118,7 +119,7 @@ async fn request(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<(
     Ok((host, stream.read_u16().await?))
 }
 
-async fn proxy(mut stream: UnixStream, tunnel: &Tunnel) -> Result<()> {
+async fn proxy(mut stream: Stream, tunnel: &Tunnel) -> Result<()> {
     let mut remote = timeout(Duration::from_secs(40), async {
         let (host, port) = request(&mut stream).await?;
         let ip = tunnel
@@ -131,7 +132,17 @@ async fn proxy(mut stream: UnixStream, tunnel: &Tunnel) -> Result<()> {
     })
     .await??;
     stream.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-    copy_bidirectional(&mut stream, &mut remote).await?;
+    #[cfg(unix)]
+    tokio::io::copy_bidirectional(&mut stream, &mut remote).await?;
+    #[cfg(windows)]
+    {
+        let (mut browser_rx, mut browser_tx) = tokio::io::split(stream);
+        let (mut remote_rx, mut remote_tx) = tokio::io::split(&mut remote);
+        tokio::select! {
+            result = tokio::io::copy(&mut browser_rx, &mut remote_tx) => result?,
+            result = tokio::io::copy(&mut remote_rx, &mut browser_tx) => result?,
+        };
+    }
     Ok(())
 }
 
@@ -141,7 +152,7 @@ async fn test_fast_denies_loopback_and_non_connect_commands() {
         &b"\x05\x01\x00\x01\x7f\x00\x00\x01\x01\xbb"[..],
         b"\x05\x03\x00\x01",
     ] {
-        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let (mut client, mut server) = tokio::io::duplex(256);
         client.write_all(b"\x05\x01\x00").await.unwrap();
         client.write_all(bytes).await.unwrap();
         client.shutdown().await.unwrap();
@@ -151,11 +162,80 @@ async fn test_fast_denies_loopback_and_non_connect_commands() {
 
 #[tokio::test]
 async fn test_invalid_dns_name_is_not_forwarded() {
-    let (mut client, mut server) = UnixStream::pair().unwrap();
+    let (mut client, mut server) = tokio::io::duplex(256);
     client
         .write_all(b"\x05\x01\x00\x05\x01\x00\x03\x13name\r\nHeader: value\x01\xbb")
         .await
         .unwrap();
     client.shutdown().await.unwrap();
     assert!(request(&mut server).await.is_err());
+}
+
+#[tokio::test]
+async fn local_listener_is_exclusive_and_forwards_hostnames() {
+    #[cfg(unix)]
+    let directory = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    let name = directory.path().join("socks");
+    #[cfg(windows)]
+    let name = format!(r"\\.\pipe\nym-{:032x}", rand::random::<u128>());
+    let mut listener = Listener::bind(&name).unwrap();
+    assert!(Listener::bind(&name).is_err());
+
+    timeout(Duration::from_secs(5), async {
+        for _ in 0..10 {
+            #[cfg(unix)]
+            let mut client = Stream::connect(&name).await.unwrap();
+            #[cfg(windows)]
+            let mut client = {
+                use tokio::net::windows::named_pipe::{ClientOptions, PipeMode};
+                ClientOptions::new()
+                    .pipe_mode(PipeMode::Message)
+                    .open(&name)
+                    .unwrap()
+            };
+            let (mut server, peer) = listener.accept().await.unwrap();
+            #[cfg(windows)]
+            assert_eq!(peer, std::process::id());
+            #[cfg(unix)]
+            assert!(peer.is_unnamed());
+            client
+                .write_all(b"\x05\x01\x00\x05\x01\x00\x03\x07nym.com\x01\xbb")
+                .await
+                .unwrap();
+            assert_eq!(request(&mut server).await.unwrap(), ("nym.com".into(), 443));
+            let mut response = [0; 2];
+            client.read_exact(&mut response).await.unwrap();
+            assert_eq!(response, [5, 0]);
+            let (reader, mut writer) = tokio::io::split(server);
+            let payload = vec![37; 70_000];
+            let mut received = vec![0; payload.len()];
+            tokio::try_join!(
+                nym_browser_ipc::write_payload(&mut writer, &payload),
+                client.read_exact(&mut received)
+            )
+            .unwrap();
+            assert_eq!(received, payload);
+            drop(reader.unsplit(writer));
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn rejects_nonlocal_or_malformed_pipe_names() {
+    for name in [
+        r"\\remote\pipe\nym-0123456789abcdef0123456789abcdef",
+        r"\\.\pipe\nym-0123456789ABCDEF0123456789ABCDEF",
+        r"\\.\pipe\nym-0123456789abcdef0123456789abcdef\extra",
+        r"\\.\pipe\nym-1234",
+        "127.0.0.1:1080",
+    ] {
+        assert!(matches!(
+            Listener::bind(name),
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidInput
+        ));
+    }
 }

@@ -7,11 +7,13 @@ import subprocess
 import sys
 import tarfile
 import unittest
+import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from updates import update
+from updates import release, update
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "updates"
 
@@ -39,14 +41,16 @@ class UpdateTests(unittest.TestCase):
         self.root = self.work / "nym-browser"
         self.assets = self.work / "latest"
 
-    def package(self, version, output, previous=None):
-        (self.source / "Browser/nym-bin").write_text(f"release {version}")
+    def package(self, version, output, previous=None, platform=None, bundle=None):
+        if bundle is None:
+            bundle = self.source
+            (bundle / "Browser/nym-bin").write_text(f"release {version}")
         subprocess.run(
             [
                 sys.executable,
                 SCRIPTS / "release.py",
                 "--bundle",
-                self.source,
+                bundle,
                 "--version",
                 str(version),
                 "--key",
@@ -54,6 +58,7 @@ class UpdateTests(unittest.TestCase):
                 "--output",
                 output,
                 *(["--previous", previous] if previous else []),
+                *(["--platform", platform] if platform else []),
             ],
             capture_output=True,
             check=True,
@@ -106,15 +111,15 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.apply(0), {"status": "current", "version": 2})
 
     def test_release_must_advance_the_same_signing_key(self):
-        self.package(2, self.assets)
+        self.package(2, self.assets, platform="linux-x86_64")
         output = self.work / "candidate"
         for version in (1, 2):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.package(version, output, self.assets)
             self.assertFalse(output.exists())
-        self.package(3, output, self.assets)
+        self.package(3, output, self.assets, platform="linux-x86_64")
         self.assertEqual(
-            json.loads((output / update.MANIFEST).read_bytes())["version"], 3
+            json.loads((output / "manifest.json").read_bytes())["version"], 3
         )
         subprocess.run(
             ["openssl", "genpkey", "-algorithm", "ED25519", "-out", self.key],
@@ -123,6 +128,160 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.package(4, self.work / "wrong-key", output)
         self.assertFalse((self.work / "wrong-key").exists())
+
+    def test_arm64_updates_only_with_matching_host_install_and_signature(self):
+        platform = "linux-aarch64"
+        archive = "nym-browser-linux-aarch64.tar.gz"
+        manifest = "manifest-linux-aarch64.json"
+        first = self.work / "first"
+        intel = self.work / "intel"
+        self.package(1, first, platform=platform)
+        self.package(2, intel, platform="linux-x86_64")
+        self.package(3, self.assets, intel, platform)
+        with tarfile.open(first / archive) as tar:
+            tar.extractall(self.work, filter="data")
+        for system, machine in (
+            ("Linux", "x86_64"),
+            ("Linux", "armv7l"),
+            ("Darwin", "aarch64"),
+        ):
+            host = SimpleNamespace(sysname=system, machine=machine)
+            with self.subTest(host=host), patch("os.uname", return_value=host):
+                self.assertEqual(self.run_update("stage"), {"status": "unsupported"})
+                self.assertEqual(self.requests, [])
+        host = SimpleNamespace(sysname="Linux", machine="aarch64")
+        with patch("os.uname", return_value=host):
+            original = self.assets
+            self.assets = intel
+            for suffix in ("", ".sig"):
+                shutil.copyfile(
+                    intel / ("manifest.json" + suffix), intel / (manifest + suffix)
+                )
+            with self.assertRaises(ValueError):
+                self.run_update("stage")
+            self.assertEqual(self.requests, [manifest, manifest + ".sig"])
+            self.assets = original
+            self.assertEqual(
+                self.run_update("stage"), {"status": "staged", "version": 3}
+            )
+            self.assertEqual(self.requests, [manifest, manifest + ".sig", archive])
+            (self.root / update.PENDING / archive).write_bytes(b"tampered")
+            with self.assertRaises(ValueError):
+                self.run_update("apply")
+            self.assertEqual((self.root / "Browser/nym-bin").read_text(), "release 1")
+            self.run_update("stage")
+            self.assertEqual(
+                self.run_update("apply"), {"status": "applied", "version": 3}
+            )
+            self.assertEqual(self.requests, [])
+            self.assertEqual((self.root / "Browser/nym-bin").read_text(), "release 3")
+            with tarfile.open(intel / "nym-browser-linux-x86_64.tar.gz") as tar:
+                marker = json.load(tar.extractfile("nym-browser/release.json"))
+            self.assertEqual(set(marker), {"key", "version"})
+            (self.root / update.RELEASE).write_text(json.dumps(marker))
+            self.assertEqual(self.run_update("check"), {"status": "unsupported"})
+            self.assertEqual(self.requests, [])
+
+    def test_manual_archives_are_signed_without_an_updater(self):
+        self.package(1, self.assets, platform="linux-x86_64")
+        with tarfile.open(self.assets / "nym-browser-linux-x86_64.tar.gz") as tar:
+            marker = json.load(tar.extractfile("nym-browser/release.json"))
+        for platform in ("windows-x86_64", "macos-x86_64", "macos-aarch64"):
+            with self.subTest(platform=platform):
+                base = self.work / platform
+                bundle = base / "nym-browser"
+                windows = platform == "windows-x86_64"
+                if windows:
+                    (bundle / "Browser").mkdir(parents=True)
+                    (bundle / "nym-browser.exe").write_bytes(b"launcher")
+                    (bundle / "Browser/nym-bin.exe").write_bytes(b"browser")
+                else:
+                    app = bundle / "Nym Browser.app/Contents"
+                    (app / "MacOS").mkdir(parents=True)
+                    (app / "MacOS/nym-browser").touch(mode=0o755)
+                    (app / "MacOS/nym-bin").touch(mode=0o755)
+                    (app / "_CodeSignature").mkdir()
+                    (app / "_CodeSignature/CodeResources").write_bytes(b"signature")
+                    (app / "MacOS/link").symlink_to("../_CodeSignature/CodeResources")
+                with tarfile.open(base / "unsigned.tar.gz", "w:gz") as tar:
+                    tar.add(bundle, arcname="nym-browser")
+                release.extract_bundle(
+                    base / "unsigned.tar.gz", base / "stage", platform
+                )
+                staged = base / "stage/nym-browser"
+                assets = base / "assets"
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.package(1, assets, self.assets, platform, staged)
+                self.package(2, assets, self.assets, platform, staged)
+                extension = "zip" if windows else "tar.gz"
+                archive = f"nym-browser-{platform}.{extension}"
+                manifest = f"manifest-{platform}.json"
+                self.assertEqual(
+                    {path.name for path in assets.iterdir()},
+                    {archive, manifest, manifest + ".sig"},
+                )
+                data = update.verified_manifest(assets, marker, platform)
+                self.assertEqual(data["version"], 2)
+                with (assets / archive).open("rb") as stream:
+                    update.verify_archive(stream, data)
+                installed = base / "install/nym-browser"
+                if windows:
+                    with zipfile.ZipFile(assets / archive) as zip_file:
+                        zip_file.extractall(installed.parent)
+                    self.assertEqual(
+                        (installed / "nym-browser.exe").read_bytes(), b"launcher"
+                    )
+                    self.assertEqual(
+                        (installed / "Browser/nym-bin.exe").read_bytes(), b"browser"
+                    )
+                else:
+                    with tarfile.open(assets / archive) as tar:
+                        tar.extractall(installed.parent, filter="data")
+                    link = installed / "Nym Browser.app/Contents/MacOS/link"
+                    self.assertEqual(
+                        link.readlink(), Path("../_CodeSignature/CodeResources")
+                    )
+                    self.assertEqual(link.read_bytes(), b"signature")
+                for name in ("update.py", "release.json"):
+                    self.assertFalse((installed / name).exists())
+                self.assertEqual(
+                    update.update(installed, "check"), {"status": "unsupported"}
+                )
+                (staged / "release.json").write_text("{}")
+                with self.assertRaises(ValueError):
+                    release.validate_source(staged, platform)
+                (staged / "release.json").unlink()
+                if windows:
+                    (staged / "NYM-BROWSER.EXE").touch()
+                else:
+                    (staged / "link").symlink_to("../../../offline.pem")
+                with self.assertRaises(ValueError):
+                    release.validate_source(staged, platform)
+
+    def test_unsafe_unsigned_members_are_never_signed(self):
+        for index, (platform, name, kind, target) in enumerate(
+            (
+                ("windows-x86_64", "link", tarfile.SYMTYPE, "file"),
+                ("macos-x86_64", "link", tarfile.LNKTYPE, "nym-browser/file"),
+                ("macos-aarch64", "../escape", tarfile.REGTYPE, ""),
+                ("macos-aarch64", "link", tarfile.SYMTYPE, "../offline.pem"),
+                ("macos-x86_64", "link", tarfile.SYMTYPE, str(self.key)),
+            )
+        ):
+            with self.subTest(platform=platform, name=name, target=target):
+                unsigned = self.work / "unsigned.tar.gz"
+                with tarfile.open(unsigned, "w:gz") as tar:
+                    tar.addfile(tarfile.TarInfo("nym-browser/file"))
+                    member = tarfile.TarInfo("nym-browser/" + name)
+                    member.type = kind
+                    member.linkname = target
+                    tar.addfile(member)
+                with self.assertRaises(ValueError):
+                    release.extract_bundle(unsigned, self.work / str(index), platform)
+        (self.source / "extra").hardlink_to(self.source / "nym-browser")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.package(1, self.assets)
+        self.assertFalse(self.assets.exists())
 
     def test_unsigned_dev_build_has_no_network_or_state(self):
         for action in ("check", "stage", "apply"):

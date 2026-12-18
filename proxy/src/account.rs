@@ -14,10 +14,11 @@ use nym_vpn_api_client::{
     types::{Device, VpnAccountMode},
 };
 use nym_vpn_credential_fetcher::VpnApiCredentialFetcher;
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::{
     env, fs,
     io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -39,10 +40,12 @@ fn device(data: &Path) -> Result<Device> {
     let path = data.join("device.key");
     if !path.exists() {
         let key = PrivateKey::new(&mut rand::rng());
-        fs::OpenOptions::new()
+        let mut options = fs::OpenOptions::new();
+        #[cfg(unix)]
+        options.mode(0o600);
+        options
             .create_new(true)
             .write(true)
-            .mode(0o600)
             .open(&path)?
             .write_all(&*Zeroizing::new(key.to_bytes()))?;
     }
@@ -76,10 +79,12 @@ async fn authorize(account: VpnAccount, api: VpnApiClient, data: PathBuf) -> Res
             && summary.subscription.is_active,
         "subscription"
     );
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&data)?;
+    let mut directory = fs::DirBuilder::new();
+    #[cfg(unix)]
+    directory.mode(0o700);
+    directory.recursive(true).create(&data)?;
+    #[cfg(windows)]
+    nym_browser_ipc::protect_directory(&data)?;
     let device = device(&data)?;
     let id = device.identity_key().to_string();
     let devices = api.get_active_devices(&account).await?;

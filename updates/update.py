@@ -1,6 +1,5 @@
 #!/usr/bin/python3 -I
 import ctypes
-import fcntl
 import hashlib
 import json
 import os
@@ -14,18 +13,40 @@ import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+if sys.platform == "linux":
+    import fcntl
+
 ROOT = Path(__file__).resolve().parent
 BASE = "https://github.com/CloudWaddie/nym-browser/releases/latest/download/"
-PLATFORM = "linux-x86_64"
-ARCHIVE = f"nym-browser-{PLATFORM}.tar.gz"
-MANIFEST = "manifest.json"
-SIGNATURE = MANIFEST + ".sig"
+LEGACY_PLATFORM = "linux-x86_64"
+LINUX_PLATFORMS = (LEGACY_PLATFORM, "linux-aarch64")
 RELEASE = "release.json"
 PENDING = ".nym-update"
 DOWNLOAD = ".nym-download"
 MAX_SIZE = 1024**3
 ED25519 = bytes.fromhex("302a300506032b6570032100")
 CURL = "/usr/bin/curl"
+
+
+def linux_platform():
+    if sys.platform == "linux":
+        host = os.uname()
+        platform = f"linux-{host.machine}"
+        if host.sysname == "Linux" and platform in LINUX_PLATFORMS:
+            return platform
+    return None
+
+
+def asset_names(platform):
+    extension = "zip" if platform == "windows-x86_64" else "tar.gz"
+    manifest = (
+        "manifest.json" if platform == LEGACY_PLATFORM else f"manifest-{platform}.json"
+    )
+    return f"nym-browser-{platform}.{extension}", manifest, manifest + ".sig"
+
+
+PLATFORM = linux_platform() or LEGACY_PLATFORM
+ARCHIVE, MANIFEST, SIGNATURE = asset_names(PLATFORM)
 
 
 def valid_version(version):
@@ -97,9 +118,10 @@ def fetch(proxy, target, limit):
         raise ValueError("Oversized download")
 
 
-def verified_manifest(directory, release):
-    manifest = directory / MANIFEST
-    signature = directory / SIGNATURE
+def verified_manifest(directory, release, platform=PLATFORM):
+    _, name, sig = asset_names(platform)
+    manifest = directory / name
+    signature = directory / sig
     if manifest.stat().st_size > 4096 or signature.stat().st_size != 64:
         raise ValueError("Invalid metadata size")
     subprocess.run(
@@ -125,7 +147,7 @@ def verified_manifest(directory, release):
     )
     data = json.loads(manifest.read_bytes())
     if (
-        data["platform"] != PLATFORM
+        data["platform"] != platform
         or not valid_version(data["version"])
         or data["version"] < release["version"]
         or type(data["size"]) is not int
@@ -145,13 +167,15 @@ def verify_archive(stream, data):
     stream.seek(0)
 
 
-def safe_member(member, destination):
+def validate_member_name(member):
     parts = Path(member.name).parts
-    if (
-        not (member.isfile() or member.isdir())
-        or parts[:1] != ("nym-browser",)
-        or ".." in parts
-    ):
+    if parts[:1] != ("nym-browser",) or ".." in parts or "\\" in member.name:
+        raise ValueError("Unsafe archive path")
+
+
+def safe_member(member, destination):
+    validate_member_name(member)
+    if not (member.isfile() or member.isdir()):
         raise ValueError("Unsafe archive entry")
     return tarfile.data_filter(member, destination)
 
@@ -164,8 +188,9 @@ def exchange(root, new):
 
 
 def install(root, pending, release, data):
+    filename, _, _ = asset_names(data["platform"])
     with TemporaryDirectory(dir=root.parent, ignore_cleanup_errors=True) as tmp:
-        with (pending / ARCHIVE).open("rb") as stream:
+        with (pending / filename).open("rb") as stream:
             verify_archive(stream, data)
             with tarfile.open(fileobj=stream, mode="r:gz") as archive:
                 archive.extractall(tmp, filter=safe_member)
@@ -180,9 +205,8 @@ def install(root, pending, release, data):
 
 
 def update(root, action, uri=None):
-    if not (root / RELEASE).is_file():
-        return {"status": "unsupported"}
-    if os.uname().sysname != "Linux" or os.uname().machine != "x86_64":
+    platform = linux_platform()
+    if not platform or not (root / RELEASE).is_file():
         return {"status": "unsupported"}
     info = root.stat()
     if info.st_uid != os.getuid() or info.st_mode & 0o022:
@@ -194,13 +218,15 @@ def update(root, action, uri=None):
             "[a-f0-9]{64}", release["key"]
         ):
             raise ValueError("Invalid installed release")
+        if release.get("platform", LEGACY_PLATFORM) != platform:
+            return {"status": "unsupported"}
         pending = root / PENDING
         download = root / DOWNLOAD
         if download.exists():
             shutil.rmtree(download)
         if pending.exists():
             try:
-                data = verified_manifest(pending, release)
+                data = verified_manifest(pending, release, platform)
                 version = data["version"]
                 if version == release["version"]:
                     raise ValueError("Release already installed")
@@ -214,18 +240,19 @@ def update(root, action, uri=None):
         if action == "apply":
             return {"status": "current", "version": release["version"]}
         proxy = proxy_url(uri)
+        archive, manifest, signature = asset_names(platform)
         download.mkdir(mode=0o700)
         try:
-            fetch(proxy, download / MANIFEST, 4096)
-            fetch(proxy, download / SIGNATURE, 64)
-            data = verified_manifest(download, release)
+            fetch(proxy, download / manifest, 4096)
+            fetch(proxy, download / signature, 64)
+            data = verified_manifest(download, release, platform)
             version = data["version"]
             if version == release["version"]:
                 return {"status": "current", "version": version}
             if action != "stage":
                 return {"status": "available", "version": version}
-            fetch(proxy, download / ARCHIVE, data["size"])
-            with (download / ARCHIVE).open("rb") as stream:
+            fetch(proxy, download / archive, data["size"])
+            with (download / archive).open("rb") as stream:
                 verify_archive(stream, data)
             download.rename(pending)
             return {"status": "staged", "version": version}

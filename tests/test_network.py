@@ -1,15 +1,35 @@
 import asyncio
 import os
+import ssl
 import sys
-import tempfile
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "network"))
 
 import mixnet
 import route
+
+
+@asynccontextmanager
+async def listener(callback):
+    with route.endpoint() as path:
+        if sys.platform == "win32":
+            loop = asyncio.get_running_loop()
+            (server,) = await loop.start_serving_pipe(
+                lambda: asyncio.StreamReaderProtocol(asyncio.StreamReader(), callback),
+                path,
+            )
+            try:
+                await asyncio.sleep(0)
+                yield path
+            finally:
+                server.close()
+        else:
+            async with await asyncio.start_unix_server(callback, path):
+                yield path
 
 
 def node(key, *, exit=False, tls=True):
@@ -113,12 +133,10 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             received.set_result(await reader.read())
             writer.close()
 
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "socks"
-            async with await asyncio.start_unix_server(impostor, path):
-                with self.assertRaises(ConnectionError):
-                    await route.probe(path, os.getpid() + 1)
-                self.assertEqual(await asyncio.wait_for(received, 1), b"")
+        async with listener(impostor) as path:
+            with self.assertRaises(ConnectionError):
+                await route.probe(path, os.getpid() + 1)
+            self.assertEqual(await asyncio.wait_for(received, 1), b"")
 
     async def test_fast_route_from_live_status_format(self):
         client = AsyncMock(pid=17)
@@ -131,7 +149,6 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             patch("route.report"),
             patch("route.directory", return_value=[]),
             patch("route.probe") as probe,
-            patch.object(Path, "is_socket", return_value=True),
         ):
             endpoints = await route.establish(client, path, "fast")
             self.assertEqual(endpoints["entry"]["id"], "EntryKey")
@@ -156,11 +173,99 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             writer.write(b"\x05\xff")
             writer.close()
 
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "socks"
-            async with await asyncio.start_unix_server(reject, path):
-                with self.assertRaises(ConnectionError):
-                    await route.probe(path)
+        async with listener(reject) as path:
+            with self.assertRaises(ConnectionError):
+                await route.probe(path, os.getpid())
+
+    async def test_socks_success_still_requires_tls(self):
+        hello = asyncio.get_running_loop().create_future()
+
+        async def cleartext(reader, writer):
+            await reader.readexactly(3)
+            writer.write(b"\x05\x00")
+            await reader.readexactly(14)
+            writer.write(b"\x05\x00\x00\x01" + bytes(6))
+            hello.set_result(await reader.readexactly(1))
+            writer.write(b"HTTP/1.1 200 OK\r\n\r\n")
+            await reader.read()
+            writer.close()
+
+        async with listener(cleartext) as path:
+            with self.assertRaises(ssl.SSLError):
+                await asyncio.wait_for(route.probe(path, os.getpid()), 5)
+            self.assertEqual(hello.result(), b"\x16")
+
+    async def test_stdin_only_login_and_control_eof_reaps_client(self):
+        read, write = os.pipe()
+        code = b"notaword " * 24 + b"\n"
+        sent = asyncio.Event()
+        client = Mock(returncode=None, wait=AsyncMock())
+        client.stdin.drain = AsyncMock(side_effect=sent.set)
+        client.stdout.readline = asyncio.Event().wait
+        with (
+            os.fdopen(read, "rb") as reader,
+            os.fdopen(write, "wb") as writer,
+            patch("route.sys.stdin", reader),
+            patch("route.report") as report,
+            patch("route.asyncio.create_subprocess_exec", return_value=client) as start,
+        ):
+            task = asyncio.create_task(route.main("mixnet", True))
+            writer.write(b"{}\n" + code)
+            writer.flush()
+            await asyncio.wait_for(sent.wait(), 3)
+            writer.close()
+            await asyncio.wait_for(task, 3)
+        report.assert_called_once_with(account=True)
+        self.assertEqual(start.call_args.args, (route.CLIENT, "mixnet"))
+        self.assertNotIn("notaword", str(start.call_args.kwargs))
+        self.assertEqual(client.stdin.write.call_args_list, [call(b"{}\n"), call(code)])
+        client.kill.assert_called_once_with()
+        client.wait.assert_awaited_once_with()
+        if sys.platform != "win32":
+            path = Path(start.call_args.kwargs["env"]["NYM_BROWSER_SOCKET"])
+            self.assertFalse(path.parent.exists())
+
+    async def test_windows_ready_is_the_managed_pipe(self):
+        control = asyncio.StreamReader()
+        control.feed_data(b"notaword " * 24 + b"\n")
+        client = Mock(returncode=None, wait=AsyncMock())
+        client.stdin.drain = AsyncMock()
+        client.stdout.readline = AsyncMock(return_value=b'{"error":"subscription"}')
+        with (
+            patch("route.sys.platform", "win32"),
+            patch.dict(os.environ, LOCALAPPDATA="local", SystemRoot="system"),
+            patch("route.subprocess.CREATE_NO_WINDOW", 0, create=True),
+            patch("route.report") as report,
+            patch("route.asyncio.create_subprocess_exec", return_value=client) as start,
+            patch("route.establish", return_value={}) as establish,
+            self.assertRaisesRegex(RuntimeError, "subscription"),
+        ):
+            await route.run("fast", control)
+        env = start.call_args.kwargs["env"]
+        self.assertEqual(env["HOME"], str(Path("local/NymBrowser")))
+        path = env["NYM_BROWSER_SOCKET"]
+        self.assertRegex(path, r"^\\\\\.\\pipe\\nym-[0-9a-f]{32}$")
+        establish.assert_awaited_once_with(client, path, "fast", {})
+        report.assert_called_with(ready=path, endpoints={})
+        client.kill.assert_called_once()
+
+    @unittest.skipIf(sys.platform == "win32", "uses the Unix user database")
+    def test_macos_home_and_trusted_roots(self):
+        certifi = Mock()
+        certifi.where.return_value = "/bundle/cacert.pem"
+        with (
+            patch("route.sys.platform", "darwin"),
+            patch.dict(sys.modules, certifi=certifi),
+            patch.dict(os.environ, HOME="/ignored"),
+            patch("pwd.getpwuid", return_value=Mock(pw_dir="/Users/demo")),
+            patch("mixnet.ssl.create_default_context") as context,
+        ):
+            self.assertEqual(
+                route.client_environment("endpoint")["HOME"],
+                "/Users/demo/Library/Application Support/NymBrowser",
+            )
+            route.tls_context()
+            context.assert_called_once_with(cafile="/bundle/cacert.pem")
 
     async def test_fast_never_opens_an_unbound_socket(self):
         client = AsyncMock()

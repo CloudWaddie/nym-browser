@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import subprocess
@@ -15,6 +16,15 @@ CONFIG = b"""var:
   browser_rebase: 1
   browser_build: 2
 """
+NAMES = {
+    "engine": "mullvad-browser-linux-x86_64-16.0.10.tar.xz",
+    "engine-linux-aarch64": "mullvad-browser-linux-aarch64-16.0.10.tar.xz",
+    "engine-windows-x86_64": "mullvad-browser-windows-x86_64-16.0.10.exe",
+    "engine-macos": "mullvad-browser-macos-16.0.10.dmg",
+    "checksums": "sha256sums-signed-build.txt",
+}
+BASE = f"https://github.com/{upstream.REPO}/releases/download/16.0.10"
+URLS = {key: f"{BASE}/{name}" for key, name in NAMES.items()}
 
 
 class UpstreamTests(unittest.TestCase):
@@ -24,28 +34,26 @@ class UpstreamTests(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def test_stable_release(self):
-        name = "mullvad-browser-linux-x86_64-16.0.10.tar.xz"
         release = {
             "tag_name": "16.0.10",
             "draft": False,
             "prerelease": False,
             "assets": [
-                {"name": name, "browser_download_url": "file:///tmp/untrusted"},
-                {"name": name + ".asc"},
+                {"name": name + suffix, "browser_download_url": "file:///tmp/untrusted"}
+                for name in NAMES.values()
+                for suffix in ("", ".asc")
             ],
         }
         with patch.object(upstream, "fetch", return_value=json.dumps(release)):
-            version, url = upstream.latest()
-        self.assertEqual(
-            url, f"https://github.com/{upstream.REPO}/releases/download/16.0.10/{name}"
-        )
+            version, urls = upstream.latest()
+        self.assertEqual(urls, URLS)
         self.assertGreater(
             upstream.version_number(version), upstream.version_number("16.0.9")
         )
         for invalid in (
             {"draft": True},
             {"prerelease": True},
-            {"assets": [{"name": name}]},
+            {"assets": [{"name": NAMES["engine"]}]},
             {"tag_name": "16.0a1"},
             {"tag_name": "16.0.10\nother=value"},
             {"tag_name": "../../bad"},
@@ -54,6 +62,17 @@ class UpstreamTests(unittest.TestCase):
                 self.subTest(invalid=invalid),
                 patch.object(
                     upstream, "fetch", return_value=json.dumps(release | invalid)
+                ),
+            ):
+                self.assertRaises(ValueError, upstream.latest)
+        for missing in release["assets"]:
+            assets = [asset for asset in release["assets"] if asset != missing]
+            with (
+                self.subTest(missing=missing["name"]),
+                patch.object(
+                    upstream,
+                    "fetch",
+                    return_value=json.dumps(release | {"assets": assets}),
                 ),
             ):
                 self.assertRaises(ValueError, upstream.latest)
@@ -116,18 +135,75 @@ class UpstreamTests(unittest.TestCase):
     def test_signed_bundle_matches_pins(self):
         archive = self.root / "browser.tar.xz"
         stamp = "a" * 40
-        with tarfile.open(archive, "w:xz") as tar:
-            for name, data in {
-                "version.json": b'{"version":"16.0","architecture":"linux-x86_64","channel":"release"}',
-                "application.ini": f"[App]\nSourceStamp={stamp}\n".encode(),
-            }.items():
-                member = tarfile.TarInfo("mullvad-browser/Browser/" + name)
-                member.size = len(data)
-                tar.addfile(member, io.BytesIO(data))
         pins = {"version": "16.0", "mullvad-browser": stamp}
-        upstream.verify_bundle(archive, pins)
-        for wrong in ({"version": "16.0.1"}, {"mullvad-browser": stamp[:-1]}):
-            self.assertRaises(ValueError, upstream.verify_bundle, archive, pins | wrong)
+        for platform in ("linux-x86_64", "linux-aarch64"):
+            release = {
+                "version": "16.0",
+                "architecture": platform,
+                "channel": "release",
+            }
+            with tarfile.open(archive, "w:xz") as tar:
+                for name, data in {
+                    "version.json": json.dumps(release).encode(),
+                    "application.ini": f"[App]\nSourceStamp={stamp}\n".encode(),
+                }.items():
+                    member = tarfile.TarInfo("mullvad-browser/Browser/" + name)
+                    member.size = len(data)
+                    tar.addfile(member, io.BytesIO(data))
+            upstream.verify_bundle(archive, pins, platform)
+            for wrong in ({"version": "16.0.1"}, {"mullvad-browser": stamp[:-1]}):
+                with self.assertRaises(ValueError):
+                    upstream.verify_bundle(archive, pins | wrong, platform)
+            other = "linux-aarch64" if platform == "linux-x86_64" else "linux-x86_64"
+            with self.assertRaises(ValueError):
+                upstream.verify_bundle(archive, pins, other)
+
+    def test_checks_each_signature_and_signed_checksum(self):
+        files = {url: key.encode() for key, url in URLS.items() if key != "checksums"}
+        engines = {
+            key: {"url": url, "sha256": hashlib.sha256(files[url]).hexdigest()}
+            for key, url in URLS.items()
+            if key != "checksums"
+        }
+        files[URLS["checksums"]] = "".join(
+            f"{item['sha256']}  {NAMES[key]}\n" for key, item in engines.items()
+        ).encode()
+
+        def fetch(url, output=None):
+            if output is None:
+                self.assertTrue(url.endswith(".asc"))
+                return url.encode()
+            output.write_bytes(files[url])
+
+        def verify(archive, signature):
+            self.assertEqual(
+                signature.read_bytes(), f"{BASE}/{archive.name}.asc".encode()
+            )
+
+        browser = {"version": "16.0.10"}
+        with (
+            patch.object(upstream, "fetch", side_effect=fetch),
+            patch.object(upstream, "verify_signature", side_effect=verify) as signed,
+            patch.object(upstream, "verify_bundle") as bundle,
+        ):
+            self.assertEqual(upstream.engine_pins(URLS, browser), engines)
+            self.assertCountEqual(
+                [call.args[0].name for call in signed.call_args_list], NAMES.values()
+            )
+            self.assertCountEqual(
+                [(call.args[0].name, *call.args[1:]) for call in bundle.call_args_list],
+                [
+                    (NAMES["engine"], browser, "linux-x86_64"),
+                    (NAMES["engine-linux-aarch64"], browser, "linux-aarch64"),
+                ],
+            )
+            for key in engines:
+                with (
+                    self.subTest(key=key),
+                    patch.dict(files, {URLS[key]: b"wrong release"}),
+                    self.assertRaisesRegex(ValueError, "signed checksum"),
+                ):
+                    upstream.engine_pins(URLS, browser)
 
     def test_proposes_only_newer_engine_pins(self):
         path = self.root / "upstream.json"
@@ -137,24 +213,33 @@ class UpstreamTests(unittest.TestCase):
         }
         path.write_text(json.dumps(original))
         browser = {"version": "16.0.10"}
-        engine = {"url": "url", "sha256": "a" * 64}
+        engines = {
+            key: {"url": url, "sha256": "a" * 64}
+            for key, url in URLS.items()
+            if key != "checksums"
+        }
         with (
             patch.object(upstream, "PINS", path),
-            patch.object(upstream, "latest", return_value=("16.0.10", "url")) as latest,
+            patch.object(upstream, "latest", return_value=("16.0.10", URLS)) as latest,
             patch.object(upstream, "browser_pins", return_value=browser),
-            patch.object(upstream, "engine_pins", return_value=engine),
+            patch.object(upstream, "engine_pins", return_value=engines) as verify,
             patch("builtins.print"),
         ):
             upstream.check()
             self.assertEqual(json.loads(path.read_text()), original)
+            verify.side_effect = ValueError("Invalid signature")
+            self.assertRaises(ValueError, upstream.check, write=True)
+            self.assertEqual(json.loads(path.read_text()), original)
+            verify.side_effect = None
             upstream.check(write=True)
             expected = {
                 "browser": browser,
-                "downloads": {"engine": engine.copy(), "vpn": {"keep": True}},
+                "downloads": {**engines, "vpn": {"keep": True}},
             }
             upstream.check(write=True)
-            engine["sha256"] = "b" * 64
-            self.assertRaises(ValueError, upstream.check, write=True)
-            latest.return_value = "16.0.9", "url"
+            for key, engine in engines.items():
+                with self.subTest(key=key), patch.dict(engine, sha256="b" * 64):
+                    self.assertRaises(ValueError, upstream.check, write=True)
+            latest.return_value = "16.0.9", URLS
             self.assertRaises(ValueError, upstream.check, write=True)
             self.assertEqual(json.loads(path.read_text()), expected)
