@@ -12,6 +12,63 @@ APP = Path(__file__).resolve().parents[1] / "dist/nym-browser/Browser"
 
 
 class BundleTests(unittest.TestCase):
+    def test_route_button_precedes_the_address_field_on_every_tab(self):
+        with ZipFile(APP / "browser/omni.ja") as browser:
+            chrome = browser.read("chrome/browser/content/browser/browser.xhtml")
+            self.assertEqual(chrome.count(b'id="nym-route"'), 1)
+            self.assertRegex(
+                chrome,
+                rb'<toolbarbutton id="nym-route"[^>]+/>\s*<toolbaritem id="urlbar-container"',
+            )
+            self.assertNotIn(b'id="nym-info"', chrome)
+        with ZipFile(APP / "omni.ja") as toolkit:
+            layout = toolkit.read(
+                "moz-src/browser/components/customizableui/CustomizableUI.sys.mjs"
+            )
+            self.assertRegex(layout, rb'"nym-route",\s*"urlbar-container"')
+
+    def test_branding_across_locales_and_default_pages(self):
+        root = "chrome/browser/content/browser/"
+        with ZipFile(APP / "browser/omni.ja") as browser:
+            for path in browser.namelist():
+                if path.endswith(
+                    (
+                        "/brand.ftl",
+                        "/brand.properties",
+                        "/mullvad-about-wordmark-en.ftl",
+                    )
+                ):
+                    values = [
+                        line.split(b"=", 1)[1].strip()
+                        for line in browser.read(path).splitlines()
+                        if b"=" in line
+                        and not line.startswith((b"#", b"trademarkInfo"))
+                    ]
+                    self.assertEqual(set(values), {b"Nym Browser"}, path)
+            about = browser.read(root + "aboutDialog.xhtml")
+            self.assertIn(b"Made by CloudWaddie", about)
+            self.assertNotIn(b"Mullvad", about)
+            bookmarks = browser.read(root + "default-bookmarks.html")
+            self.assertIn(b"https://nym.com/", bookmarks)
+            self.assertNotIn(b"mullvad", bookmarks.lower())
+            self.assertEqual(
+                browser.read(
+                    "chrome/devtools/skin/images/aboutdebugging-mullvadbrowser-logo.svg"
+                ),
+                browser.read("chrome/browser/content/branding/about-logo.svg"),
+            )
+            self.assertIn(
+                b'pref("browser.startup.homepage", "about:home")',
+                browser.read("defaults/preferences/000-mullvad-browser.js"),
+            )
+        with ZipFile(APP / "omni.ja") as toolkit:
+            for path in toolkit.namelist():
+                if path.endswith("/toolkit/global/mullvad-browser.ftl"):
+                    self.assertNotIn(b"about-mullvad-browser-", toolkit.read(path))
+                    self.assertNotIn(b"mullvad-doh-notification-", toolkit.read(path))
+        self.assertTrue((APP / "Docs/Licenses/Firefox.txt").is_file())
+        self.assertFalse((APP / "icons/updater.png").exists())
+
     def test_mixnet_settings_are_validated_before_login(self):
         helper = APP / "network/nym-browser-proxy"
         settings = {

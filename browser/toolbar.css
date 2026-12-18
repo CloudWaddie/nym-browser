@@ -16,12 +16,11 @@
 #nav-bar, .tab-background[selected] {
   background: #1b1e20 !important;
 }
-#nym-info {
-  list-style-image: url("chrome://branding/content/about-logo.svg");
+#nym-route {
+  list-style-image: url("chrome://browser/content/nym/route.svg");
 }
-#nym-route image { width: 18px; height: 18px; }
 #nym-route:not([phase="connected"]) image { filter: grayscale(1); }
-#nym-modes, #nym-card { color-scheme: dark; }
+#nym-modes { color-scheme: dark; }
 #nym-modes:not([hidden]) {
   display: flex;
   align-items: center;
@@ -31,7 +30,7 @@
   background: #0f1112;
   margin-inline: 2px 6px;
 }
-#nym-modes button, #nym-card button {
+#nym-modes button {
   appearance: none;
   border: 0;
   border-radius: 6px;
@@ -44,65 +43,34 @@
   color: #d8e1dc;
   cursor: pointer;
 }
-#nym-modes button:hover, #nym-card button:hover { background: #2a2e31; }
+#nym-modes button:hover { background: #2a2e31; }
 #nym-modes button[aria-pressed=true] {
   background: #5bf0a0;
   opacity: 1;
   color: #0b1c12;
   cursor: default;
 }
-#nym-panel {
-  --panel-background: #161819;
-  --panel-color: white;
-  --panel-border-color: #35393b;
+
+#nym-route-info {
+  width: 19em;
+  margin: var(--panel-menuitem-margin);
+  padding: var(--panel-menuitem-padding);
+  overflow-wrap: anywhere;
 }
-#nym-card {
-  width: 316px;
-  padding: 20px;
-  font: 14px/1.4 sans-serif;
-  color: #f3f8f5;
-  background: var(--panel-background);
+#nym-heading { display: flex; justify-content: space-between; gap: 1em; }
+#nym-path:not([hidden]) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .6em 1.2em;
+  margin-block: 1em 0;
 }
-#nym-heading { display: flex; align-items: center; justify-content: space-between; font-size: 18px; font-weight: 650; }
-#nym-status { font-size: 12px; color: #becac4; }
-#nym-card[data-phase=connected] #nym-status { color: #5bf0a0; }
-#nym-status::before { content: ""; display: inline-block; width: 7px; height: 7px; background: currentColor; border-radius: 50%; margin-right: 6px; }
-#nym-summary { margin-top: 4px; color: #b7c5be; }
-#nym-path { list-style: none; padding: 18px 0 0; margin: 16px 0; border-top: 1px solid #35393b; }
-#nym-path li { position: relative; padding-left: 28px; overflow-wrap: anywhere; font-weight: 600; }
-#nym-path li:not(:last-child) { padding-bottom: 18px; }
-#nym-path li:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  inset: 10px auto -10px 6px;
-  border-left: 1px solid #3f805b;
-}
-#nym-path li::after {
-  content: "";
-  position: absolute;
-  left: 2px;
-  top: 5px;
-  box-sizing: border-box;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--panel-background);
-  border: 2px solid #5bf0a0;
-}
-#nym-path li:is(:first-child, :last-child)::after { background: #5bf0a0; }
-#nym-path span, #nym-notice { margin-top: 3px; color: #b3b8bc; font-size: 12px; font-weight: 400; }
-#nym-path span { display: block; }
-#nym-details { color: #bcc8c3; margin-top: 14px; font-size: 12px; }
+#nym-path dd { margin: 0; }
+#nym-scope, #nym-path dt, #nym-details { color: var(--text-color-deemphasized); }
+#nym-notice:not(:empty), #nym-error:not(:empty), #nym-details { margin-top: .8em; }
+#nym-error { color: var(--text-color-error); }
 #nym-details summary { cursor: pointer; }
-#nym-keys { padding-top: 12px; }
-#nym-keys code { display: block; font-size: 11px; color: #b3dfc6; overflow-wrap: anywhere; user-select: text; margin-block: 3px 8px; }
-#nym-notice { margin: 14px 0 0; line-height: 1.5; }
-#nym-notice:empty { display: none; }
-#nym-error, #nym-card[data-phase=connected] #nym-notice { color: #ffbb94; }
-#nym-actions { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #35393b; margin-top: 14px; padding-top: 12px; }
-#nym-card button { padding: 8px 12px; border: 1px solid #484d51; font-size: 13px; }
-#nym-card #nym-settings { border: none; color: #c4c9cc; margin-inline-start: -10px; }
-#nym-card #nym-fallback { background: #5bf0a0; color: #0b1c12; width: 100%; }
+#nym-details[open] summary { margin-bottom: .8em; }
+#nym-details code { display: block; user-select: text; margin-block: .25em .5em; }
 
 #tabbrowser-tabbox[nym-connecting] {
   position: relative;

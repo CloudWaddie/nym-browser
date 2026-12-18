@@ -104,12 +104,8 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "nymUpdateStatus",
   deps: ["nymStatus"],
-  visible: () => !!state.update && state.update.status !== "unsupported",
   getControlConfig(config) {
-    const { status, version } = state.update ?? {};
-    if (!status || status === "unsupported") {
-      return config;
-    }
+    const { status, version } = state.update;
     config.l10nId = status === "available" && version != null
       ? "nym-update-version" : `nym-update-${status}`;
     config.l10nArgs = { version: String(version ?? "") };
@@ -120,10 +116,10 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "nymUpdateAction",
   deps: ["nymStatus"],
-  visible: () => !["staged", "staging"].includes(state.update?.status),
-  disabled: () => state.update?.status === "checking",
+  visible: () => state.phase === "connected" && !["staged", "staging", "unsupported"].includes(state.update.status),
+  disabled: () => state.update.status === "checking",
   getControlConfig(config) {
-    config.l10nId = state.update?.status === "available" ? "nym-stage" : "nym-check";
+    config.l10nId = state.update.status === "available" ? "nym-stage" : "nym-check";
     return config;
   },
   onUserClick() {

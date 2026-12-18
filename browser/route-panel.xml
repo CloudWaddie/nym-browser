@@ -1,34 +1,28 @@
 <panel id="nym-panel" class="panel-no-padding" type="arrow" orient="vertical"
-       role="dialog" aria-labelledby="nym-heading">
-  <html:div id="nym-card">
-    <html:div id="nym-heading">Nym route <html:span id="nym-status" role="status"/></html:div>
-    <html:div id="nym-summary"/>
-    <html:ol id="nym-path">
-      <html:li>This browser</html:li>
-      <html:li>
-        <html:strong id="nym-entry"/>
-        <html:span>Entry gateway</html:span>
-      </html:li>
-      <html:li id="nym-layers">3 mix nodes<html:span id="nym-selection"/></html:li>
-      <html:li>
-        <html:strong id="nym-exit"/>
-        <html:span>Exit gateway</html:span>
-      </html:li>
-      <html:li id="nym-destination"/>
-    </html:ol>
-    <html:p id="nym-notice"/>
-    <html:p id="nym-error" role="alert"/>
-    <html:details id="nym-details">
-      <html:summary>Gateway keys</html:summary>
-      <html:div id="nym-keys">
+       role="dialog" aria-label="Nym route">
+  <vbox class="panel-subview-body">
+    <html:div id="nym-route-info">
+      <html:div id="nym-heading" role="status">
+        <html:strong id="nym-status"/>
+        <html:span id="nym-scope">All tabs</html:span>
+      </html:div>
+      <html:dl id="nym-path" hidden="hidden">
+        <html:dt>Entry</html:dt><html:dd id="nym-entry"/>
+        <html:dt id="nym-layers">3 mix nodes</html:dt><html:dd id="nym-selection"/>
+        <html:dt>Exit</html:dt><html:dd id="nym-exit"/>
+        <html:dt id="nym-site">Site</html:dt><html:dd id="nym-destination"/>
+      </html:dl>
+      <html:div id="nym-notice"/>
+      <html:div id="nym-error" role="alert"/>
+      <html:details id="nym-details" hidden="hidden">
+        <html:summary>Gateway keys</html:summary>
         Entry<html:code id="nym-entry-key"/>
         Exit<html:code id="nym-exit-key"/>
-      </html:div>
-    </html:details>
-    <html:button id="nym-fallback" hidden="hidden">Use Mixnet</html:button>
-    <html:div id="nym-actions">
-      <html:button id="nym-settings">Nym Settings</html:button>
-      <html:button id="nym-disconnect">Disconnect</html:button>
+      </html:details>
     </html:div>
-  </html:div>
+    <toolbarseparator/>
+    <toolbarbutton class="subviewbutton" id="nym-fallback" label="Use Mixnet" hidden="true"/>
+    <toolbarbutton class="subviewbutton" id="nym-disconnect" label="Disconnect" hidden="true"/>
+    <toolbarbutton class="subviewbutton" id="nym-settings" label="Nym Settings"/>
+  </vbox>
 </panel>

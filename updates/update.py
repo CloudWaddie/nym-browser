@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -236,6 +237,8 @@ def main(args):
     os.umask(0o077)
     if args != ["apply"] and not (len(args) == 2 and args[0] in ("check", "stage")):
         sys.exit("Usage: update.py apply | (check|stage) file:///tmp/nym-.../socks")
+    if args[0] != "apply":
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
         result = update(ROOT, *args)
     except (

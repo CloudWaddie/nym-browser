@@ -1,8 +1,11 @@
 import { Subprocess } from "resource://gre/modules/Subprocess.sys.mjs";
+import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const blocked = "file:///dev/null";
 const proxy = "network.proxy.socks";
 const profilePref = "nym.mixnet.options";
+const checkInterval = 6 * 60 * 60 * 1000;
+const retryInterval = 15 * 60 * 1000;
 const errors = {
   settings: "Check your advanced Mixnet settings or restore the defaults.",
   no_pair: "No two available gateways match your settings. Try another country or identity.",
@@ -15,11 +18,27 @@ const errors = {
   unavailable: "The route couldn’t be verified. Browsing is blocked.",
 };
 
+function updaterPath() {
+  try {
+    const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent;
+    const marker = root.clone();
+    marker.append("release.json");
+    if (marker.exists() && marker.isFile()) {
+      return `${root.path}/update.py`;
+    }
+  } catch {}
+  return null;
+}
+
+const updater = updaterPath();
+const initialUpdate = { status: updater ? "idle" : "unsupported" };
+
 class NymConnection {
   #listeners = new Set();
   #session = null;
   #code = "";
-  #state = { phase: "offline", mode: "mixnet", authenticated: false, update: { status: "unsupported" } };
+  #pendingUpdate;
+  #state = { phase: "offline", mode: "mixnet", authenticated: false, update: initialUpdate };
 
   subscribe(listener) {
     this.#listeners.add(listener);
@@ -31,7 +50,8 @@ class NymConnection {
     this.#state = {
       mode: this.#state.mode, phase, authenticated: !!this.#code,
       mixnet: this.#session?.mixnet,
-      update: { status: "unsupported" }, ...extra,
+      update: this.#state.update.status === "staged" ? this.#state.update : initialUpdate,
+      ...extra,
     };
     for (const listener of this.#listeners) {
       try {
@@ -70,6 +90,8 @@ class NymConnection {
   #stop(session) {
     if (session?.proc && !session.closed) {
       session.closed = true;
+      clearTimeout(session.updateTimer);
+      session.updater?.kill().catch(() => {});
       session.proc.stdin.close()?.catch(() => {});
     }
   }
@@ -115,35 +137,58 @@ class NymConnection {
 
   async update(action) {
     const session = this.#session;
-    if (!session?.address || session.updating || !["stage", "check"].includes(action) ||
-        (action === "stage" && this.#state.update.status !== "available")) {
+    const { status, version } = this.#state.update;
+    const allowed = action === "check"
+      ? ["idle", "current", "available", "error"].includes(status)
+      : action === "stage" && status === "available";
+    if (!session?.address || !updater || !allowed) {
       return;
     }
-    session.updating = true;
-    const publish = update => {
-      if (this.#session === session) {
-        this.#publish("connected", { endpoints: this.#state.endpoints, update });
-      }
-    };
+    clearTimeout(session.updateTimer);
+    const { endpoints } = this.#state;
+    const progress = action === "stage" ? { status: "staging", version } : { status: "checking" };
+    this.#publish("connected", { endpoints, update: progress });
+    await this.#pendingUpdate;
+    if (session !== this.#session) {
+      return;
+    }
+    this.#pendingUpdate = this.#runUpdate(session, action);
+    const update = await this.#pendingUpdate;
+    if (session !== this.#session) {
+      return;
+    }
+    if (["current", "available", "error"].includes(update.status)) {
+      session.updateTimer = setTimeout(() => {
+        if (session === this.#session) {
+          this.update("check");
+        }
+      }, update.status === "error" ? retryInterval : checkInterval);
+    }
+    this.#publish("connected", { endpoints, update });
+  }
+
+  async #runUpdate(session, action) {
     try {
-      const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent;
-      const marker = root.clone();
-      marker.append("release.json");
-      if (!marker.exists()) {
-        return;
-      }
-      publish({ status: action === "stage" ? "staging" : "checking" });
       const proc = await Subprocess.call({
         command: "/usr/bin/python3",
-        arguments: ["-I", `${root.path}/update.py`, action, session.address],
+        arguments: ["-I", updater, action, session.address],
       });
-      const status = await proc.stdout.readString();
-      await proc.wait();
-      publish(JSON.parse(status));
+      if (session !== this.#session) {
+        await proc.kill();
+        return;
+      }
+      session.updater = proc;
+      const output = await proc.stdout.readString();
+      const { exitCode } = await proc.wait();
+      const result = JSON.parse(output);
+      if (exitCode !== 0 || !["current", "available", "staged", "unsupported"].includes(result.status)) {
+        throw new Error("Update failed");
+      }
+      return result;
     } catch {
-      publish({ status: "error" });
+      return { status: "error" };
     } finally {
-      session.updating = false;
+      session.updater = null;
     }
   }
 

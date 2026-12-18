@@ -3,6 +3,7 @@
 # dependencies = ["cairosvg==2.8.2"]
 # ///
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -11,6 +12,7 @@ import sys
 import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from textwrap import indent
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -84,16 +86,16 @@ def replace(text, old, new):
     return text.replace(old, new)
 
 
-def repack(path, files, edits):
+def repack(path, files, edits, remove=()):
     with (
         ZipFile(path) as src,
         ZipFile(path.with_suffix(".new"), "w", ZIP_DEFLATED) as out,
     ):
-        missing = edits.keys() - set(src.namelist())
+        missing = (edits.keys() | set(remove)) - set(src.namelist())
         if missing:
             raise ValueError(f"Missing upstream files: {missing}")
         for name in src.namelist():
-            if name in files or name.startswith("jsloader/"):
+            if name in files or name in remove or name.startswith("jsloader/"):
                 continue
             data = src.read(name)
             if name in edits:
@@ -111,25 +113,71 @@ def about_dialog(text):
         + 2
     )
     text = text[:start] + (UI / "about.xml").read_text() + text[end:]
+    text = replace(text, "mullvadBrowserDesc", "nymBrowserDesc")
     return replace(
         text, "https://mullvad.net/en/help/privacy-policy/", "https://nym.com/privacy"
     )
 
 
 def branding(text):
-    return (
-        re.sub(
-            r"trademarkInfo = .*", "trademarkInfo = Independent community build.", text
-        )
-        .replace("Mullvad Browser", "Nym Browser")
-        .replace("-vendor-short-name = Mullvad", "-vendor-short-name = Nym Browser")
+    text = re.sub(
+        r"trademarkInfo = .*", "trademarkInfo = Independent community build.", text
     )
+    return re.sub(
+        r"(?m)^((?:-brand-[\w-]+|-vendor-short-name|brand\w+Name|mullvad-about-wordmark-en)\s*=\s*).+$",
+        r"\g<1>Nym Browser",
+        text,
+    )
+
+
+def toolkit_strings(text):
+    return re.sub(
+        r"(?m)^(?:about-mullvad-browser-[\w-]+|mullvad-about-(?:desc|feedback2|readMore)|mullvad-doh-notification-[\w-]+) =.*(?:\n[ \t]+.*)*",
+        "",
+        text,
+    )
+
+
+def toolbar_placements(text):
+    text = replace(
+        text,
+        '      "urlbar-container",',
+        '      "nym-route",\n      "urlbar-container",',
+    )
+    return replace(
+        text,
+        "    this.updateForMullvadBrowser();",
+        """    this.updateForMullvadBrowser();
+    const nav = gSavedState?.placements[CustomizableUI.AREA_NAVBAR];
+    if (nav?.includes("urlbar-container") && !nav.includes("nym-route")) {
+      nav.splice(nav.indexOf("urlbar-container"), 0, "nym-route");
+    }""",
+    )
+
+
+def default_bookmarks(text):
+    start = text.index('<dt><a href="https://mullvad.net/"')
+    end = text.index("</dt>", start) + len("</dt>")
+    return text[:start] + '<dt><a href="https://nym.com/">Nym</a></dt>' + text[end:]
+
+
+def migrate_bookmark(text):
+    anchor = "      let idleTime = BOOKMARKS_BACKUP_IDLE_TIME_SEC;"
+    migration = (UI / "migrate-bookmark.mjs").read_text()
+    return replace(text, anchor, indent(migration, "      ") + anchor)
+
+
+def search_notification(text):
+    start = text.index("details?.removedMullvadLeta")
+    end = text.index('supportPage: "search-engine-removal"', start)
+    return text[:start] + "{ " + text[end:]
 
 
 def browser_prefs(text):
     start = text.index("// mullvad-browser#19:")
     end = text.index("// mullvad-browser#87:")
     text = text[:start] + (UI / "network.js").read_text() + "\n" + text[end:]
+    text = replace(text, '"about:mullvad-browser"', '"about:home"')
     return re.sub(r"https://mullvad\.net/[^\" ]+", PROJECT, text)
 
 
@@ -142,7 +190,7 @@ def browser_window(text):
     popup = '<popupset id="mainPopupSet">'
     text = replace(text, popup, popup + (UI / "route-panel.xml").read_text())
     for anchor, fragment in (
-        ('<box id="identity-icon-box"', "route-icon.xml"),
+        ('<toolbaritem id="urlbar-container"', "route-icon.xml"),
         ('<toolbaritem id="PanelUI-button"', "switch.xml"),
     ):
         text = replace(text, anchor, (UI / fragment).read_text() + anchor)
@@ -151,6 +199,7 @@ def browser_window(text):
 
 def overlay(app):
     import cairosvg
+    from PIL import Image
 
     icon = (UI / "art/nym.svg").read_bytes()
     icons = app / "browser/chrome/icons/default"
@@ -158,6 +207,7 @@ def overlay(app):
     files = {
         BRAND + "about-logo.svg": icon,
         BRAND + "about-wordmark.svg": (UI / "wordmark.svg").read_bytes(),
+        "chrome/devtools/skin/images/aboutdebugging-mullvadbrowser-logo.svg": icon,
     }
     for size in (16, 32, 48, 64, 128, 192, 256, 384):
         png = cairosvg.svg2png(bytestring=icon, output_width=size, output_height=size)
@@ -168,20 +218,44 @@ def overlay(app):
         else:
             files[BRAND + f"icon{size}.png"] = png
             (icons / f"default{size}.png").write_bytes(png)
+    files[BRAND + "about.png"] = files[BRAND + "about-logo.png"]
+    document = io.BytesIO()
+    with Image.open(io.BytesIO(files[BRAND + "icon256.png"])) as image:
+        image.save(document, format="ICO")
+    files[BRAND + "document.ico"] = document.getvalue()
     toolkit = {
         ACTORS + f"AboutMullvadBrowser{side}.sys.mjs": (
             UI / f"{side}.sys.mjs"
         ).read_bytes()
         for side in ("Parent", "Child")
     }
-    toolkit["modules/Nym.sys.mjs"] = (UI / "Nym.sys.mjs").read_bytes()
+    for name in ("Nym.sys.mjs", "NymUpdateUI.sys.mjs"):
+        toolkit["modules/" + name] = (UI / name).read_bytes()
     toolkit["chrome/toolkit/skin/classic/global/icons/mullvadbrowser.png"] = files[
         BRAND + "icon64.png"
     ]
+    with ZipFile(app / "omni.ja") as src:
+        for name in src.namelist():
+            if name.endswith("/toolkit/global/mullvad-browser.ftl"):
+                toolkit[name] = toolkit_strings(src.read(name).decode()).encode()
     repack(
         app / "omni.ja",
         toolkit,
         {
+            "modules/AppConstants.sys.mjs": lambda s: (
+                s.replace('"Mullvad Browser"', '"Nym Browser"')
+                .replace('"MullvadBrowser"', '"NymBrowser"')
+                .replace('"mullvadbrowser"', '"nym-browser"')
+            ),
+            "modules/LoginHelper.sys.mjs": lambda s: replace(
+                s, "in Mullvad Browser.", "in Nym Browser."
+            ),
+            "modules/AboutPagesUtils.sys.mjs": lambda s: replace(
+                s, "if (!result) {", 'if (!result || result[1] === "mullvad-browser") {'
+            ),
+            "moz-src/browser/components/customizableui/CustomizableUI.sys.mjs": toolbar_placements,
+            "moz-src/browser/components/places/PlacesBrowserStartup.sys.mjs": migrate_bookmark,
+            "moz-src/browser/components/search/SearchUIUtils.sys.mjs": search_notification,
             "localization/en-US/toolkit/neterror/certError.ftl": lambda s: replace(
                 s,
                 "The proxy server is refusing connections",
@@ -190,7 +264,7 @@ def overlay(app):
             "localization/en-US/toolkit/neterror/netError.ftl": lambda s: replace(
                 s,
                 "Contact your network administrator to make sure the proxy server is working.",
-                "Open the Nym button in the toolbar to connect, then try this page again.",
+                "Connect in Nym Settings, then try this page again.",
             ),
             "moz-src/browser/components/DesktopActorRegistry.sys.mjs": lambda s: (
                 replace(
@@ -203,11 +277,10 @@ def overlay(app):
     )
     for asset in (UI / "art").iterdir():
         files[CONTENT + "nym/" + asset.name] = asset.read_bytes()
-    for ext in ("js", "html", "css"):
-        files[CONTENT + "mullvad-browser/aboutMullvadBrowser." + ext] = (
-            UI / f"home.{ext}"
-        ).read_bytes()
-    for name in ("toolbar.js", "toolbar.css"):
+    files[CONTENT + "mullvad-browser/aboutMullvadBrowser.html"] = (
+        UI / "home.html"
+    ).read_bytes()
+    for name in ("toolbar.js", "toolbar.css", "home.js", "home.css"):
         files[CONTENT + "nym/" + name] = (UI / name).read_bytes()
     edits = {
         CONTENT + "browser.xhtml": browser_window,
@@ -215,13 +288,23 @@ def overlay(app):
             s, "mullvadDoHNotification.js", "nym/toolbar.js"
         ),
         CONTENT + "aboutDialog.xhtml": about_dialog,
+        CONTENT + "default-bookmarks.html": default_bookmarks,
+        "modules/HomePage.sys.mjs": lambda s: replace(
+            s, '"about:mullvad-browser"', '"about:home"'
+        ),
+        "modules/BrowserContentHandler.sys.mjs": lambda s: s.replace(
+            '"about:mullvad-browser"', '"about:home"'
+        ),
         CONTENT + "utilityOverlay.js": lambda s: replace(
             s, "https://mullvad.net/en/help/tag/mullvad-browser/", PROJECT
         ),
-        BRAND + "aboutDialog.css": lambda s: replace(s, "#0b2138", "#101414"),
+        BRAND + "aboutDialog.css": lambda s: replace(s, "#0b2138", "#101414")
+        + "\n#updateDeck, #updateIcon, #releasenotes { display: none !important; }\n",
         "defaults/preferences/000-mullvad-browser.js": browser_prefs,
         "defaults/preferences/firefox-branding.js": lambda s: re.sub(
-            r'https://(?:mullvad.net|github.com/mullvad)/[^"]+', PROJECT, s
+            r'https://(?:mullvad.net|github.com/mullvad)/[^"]+',
+            PROJECT + "/releases",
+            s,
         ),
     }
     archive = app / "browser/omni.ja"
@@ -240,7 +323,17 @@ def overlay(app):
             ):
                 raise ValueError(f"Unexpected Tor component: {name}")
     add_settings(files, edits, CONTENT, replace, app / "omni.ja")
-    repack(archive, files, edits)
+    repack(
+        archive,
+        files,
+        edits,
+        (
+            CONTENT + "mullvadDoHNotification.js",
+            CONTENT + "mullvad-browser/aboutMullvadBrowser.css",
+            CONTENT + "mullvad-browser/aboutMullvadBrowser.js",
+            BRAND + "mullvad-branding.css",
+        ),
+    )
 
 
 def build_proxy():
@@ -286,6 +379,11 @@ def assemble(target):
     )
     for path in (
         "application.ini",
+        "execdesktop",
+        "icons/updater.png",
+        "precomplete",
+        "removed-files",
+        "update-settings.ini",
         "updater",
         "updater.ini",
         "start-mullvad-browser",
@@ -295,6 +393,10 @@ def assemble(target):
     (bundle / "start-mullvad-browser.desktop").unlink()
     (app / "mullvadbrowser.real").rename(app / "nym-bin")
     (app / "mullvadbrowser").unlink()
+    docs = app / "MullvadBrowser/Docs"
+    (docs / "ChangeLog.txt").unlink()
+    docs.rename(app / "Docs")
+    (app / "MullvadBrowser").rmdir()
     overlay(app)
     network = app / "network"
     shutil.copytree(

@@ -6,10 +6,20 @@ import vm from "node:vm";
 const source = await readFile(new URL("../browser/Nym.sys.mjs", import.meta.url), "utf8");
 const win = { document: { hasFocus: () => true }, gBrowser: { selectedBrowser: { browsingContext: {} } } };
 
-async function browser() {
+async function browser({ signed = false } = {}) {
   const clients = [];
   const addresses = [];
   const prompts = [];
+  const updates = [];
+  const timers = new Map();
+  const root = {
+    path: "/bundle",
+    clone: () => ({
+      append(name) { this.name = name; },
+      exists() { return signed && this.name === "release.json"; },
+      isFile: () => true,
+    }),
+  };
   const settings = new Map();
   const prefs = {
     clearUserPref(key) { settings.delete(key); },
@@ -31,14 +41,29 @@ async function browser() {
         phrase.value = Array(24).fill("fixture").join(" ");
         return true;
       } },
-      dirsvc: { get: () => ({ parent: { path: "/browser" } }) },
+      dirsvc: { get: () => ({ parent: { path: "/bundle/Browser", parent: root } }) },
       obs: { addObserver() {}, notifyObservers() {} },
     },
   });
   const module = new vm.SourceTextModule(source, { context });
-  await module.link(() => new vm.SyntheticModule(["Subprocess"], function () {
+  const subprocess = new vm.SyntheticModule(["Subprocess"], function () {
     this.setExport("Subprocess", {
-      call({ arguments: args }) {
+      call({ command, arguments: args }) {
+        if (args[1] === "/bundle/update.py") {
+          const update = {
+            command, args,
+            stdout: { readString: () => new Promise(resolve => {
+              update.finish = (result, exitCode = 0) => {
+                update.exitCode = exitCode;
+                resolve(JSON.stringify(result));
+              };
+            }) },
+            wait: async () => ({ exitCode: update.exitCode }),
+            kill: async () => { update.killed = true; },
+          };
+          updates.push(update);
+          return update;
+        }
         const client = {
           mode: args.at(-1),
           args,
@@ -54,12 +79,25 @@ async function browser() {
         return client;
       },
     });
-  }, { context }));
+  }, { context });
+  await module.link(specifier => {
+    if (specifier === "resource://gre/modules/Subprocess.sys.mjs") {
+      return subprocess;
+    }
+    assert.equal(specifier, "resource://gre/modules/Timer.sys.mjs");
+    return new vm.SyntheticModule(["setTimeout", "clearTimeout"], function () {
+      this.setExport("setTimeout", (callback, delay) => {
+        timers.set(callback, delay);
+        return callback;
+      });
+      this.setExport("clearTimeout", id => timers.delete(id));
+    }, { context });
+  });
   await module.evaluate();
   const states = [];
   const controller = module.namespace.Nym;
   controller.subscribe(state => states.push(state));
-  return { controller, clients, addresses, states, prompts };
+  return { controller, clients, addresses, states, prompts, updates, timers, context };
 }
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -71,6 +109,228 @@ async function login(client) {
   client.send({ authenticated: true });
   await tick();
 }
+
+async function connect({ controller, clients }, mode) {
+  controller.connect(mode, win);
+  await tick();
+  const client = clients.at(-1);
+  await login(client);
+  client.send({ ready: `file:///tmp/nym-${mode}/socks`, endpoints: { exit: mode } });
+  await tick();
+}
+
+async function updateSettings({ controller, context }) {
+  const settings = {};
+  context.ChromeUtils = { importESModule: () => ({ Nym: controller }) };
+  const source = await readFile(new URL("../browser/settings.mjs", import.meta.url), "utf8");
+  const module = new vm.SourceTextModule(source, { context });
+  await module.link(() => new vm.SyntheticModule(["Preferences", "SettingGroupManager"], function () {
+    this.setExport("Preferences", { addSetting(item) { settings[item.id] = item; } });
+    this.setExport("SettingGroupManager", { registerGroups() {} });
+  }, { context }));
+  await module.evaluate();
+  settings.nymStatus.setup(() => {});
+  return {
+    action: settings.nymUpdateAction,
+    status: () => settings.nymUpdateStatus.getControlConfig({}).l10nId,
+  };
+}
+
+test("the app menu offers a signed update once and stages only on Download", async () => {
+  const app = await browser({ signed: true });
+  const notifications = new Map();
+  const messages = [];
+  const box = {
+    async appendNotification(id, { label }) { messages.push([id, label]); },
+  };
+  app.context.Services.wm = { getMostRecentWindow: () => ({ gNotificationBox: box }) };
+  const ui = new vm.SourceTextModule(
+    await readFile(new URL("../browser/NymUpdateUI.sys.mjs", import.meta.url), "utf8"),
+    { context: app.context }
+  );
+  await ui.link(() => new vm.SyntheticModule(["Nym", "AppMenuNotifications"], function () {
+    this.setExport("Nym", app.controller);
+    this.setExport("AppMenuNotifications", {
+      showNotification(id, action, secondary, options) {
+        notifications.set(id, { action, options });
+      },
+      removeNotification(id) { notifications.delete(id); },
+    });
+  }, { context: app.context }));
+  await ui.evaluate();
+  await connect(app, "mixnet");
+  assert.equal(notifications.size, 0);
+  app.updates[0].finish({ status: "available", version: 2 });
+  await tick();
+  assert.equal(notifications.get("update-available").options.dismissed, false);
+  app.timers.keys().next().value();
+  await tick();
+  assert.equal(notifications.size, 0);
+  app.updates[1].finish({ status: "available", version: 2 });
+  await tick();
+  const offer = notifications.get("update-available");
+  assert.equal(offer.options.dismissed, true);
+  assert.deepEqual(app.updates.map(item => item.args[2]), ["check", "check"]);
+  offer.action.callback();
+  await tick();
+  assert.equal(app.updates[2].args[2], "stage");
+  assert.ok(notifications.has("update-downloading"));
+  app.updates[2].finish({ status: "staged", version: 2 });
+  await tick();
+  assert.equal(notifications.size, 0);
+  assert.match(messages[0][1], /Restart Nym Browser/);
+});
+
+test("unsigned builds never run the updater or offer a manual check", async () => {
+  const app = await browser();
+  const { action, status } = await updateSettings(app);
+  await connect(app, "fast");
+  await app.controller.update("check");
+  await app.controller.update("stage");
+  assert.equal(status(), "nym-update-unsupported");
+  assert.equal(action.visible(), false);
+  assert.equal(app.updates.length, 0);
+  assert.equal(app.timers.size, 0);
+});
+
+test("verified routes check automatically but only a click starts the download", async () => {
+  const app = await browser({ signed: true });
+  const { controller, clients, updates, timers, states } = app;
+  const { action, status } = await updateSettings(app);
+  assert.equal(status(), "nym-update-idle");
+  assert.equal(action.visible(), false);
+  controller.connect("mixnet", win);
+  await tick();
+  clients[0].send({ ready: "file:///tmp/nym-too-early/socks" });
+  await tick();
+  await login(clients[0]);
+  clients[0].send({ ready: "http://localhost:9999" });
+  await tick();
+  await controller.update("check");
+  assert.equal(updates.length, 0);
+  const socket = "file:///tmp/nym-verified/socks";
+  clients[0].send({ ready: socket, endpoints: { exit: "fixture-exit" } });
+  await tick();
+  assert.equal(updates[0].command, "/usr/bin/python3");
+  assert.deepEqual([...updates[0].args], ["-I", "/bundle/update.py", "check", socket]);
+  assert.equal(status(), "nym-update-checking");
+  assert.equal(action.disabled(), true);
+  await action.onUserClick();
+  await controller.update("stage");
+  assert.equal(updates.length, 1);
+  updates[0].finish({ status: "available", version: 2 });
+  await tick();
+  assert.equal(status(), "nym-update-version");
+  assert.equal(states.at(-1).update.version, 2);
+  assert.equal(action.getControlConfig({}).l10nId, "nym-stage");
+  assert.equal(updates.length, 1);
+  assert.deepEqual([...timers.values()], [6 * 60 * 60 * 1000]);
+  action.onUserClick();
+  await tick();
+  assert.equal(timers.size, 0);
+  assert.equal(status(), "nym-update-staging");
+  assert.deepEqual([...updates[1].args], ["-I", "/bundle/update.py", "stage", socket]);
+  await controller.update("stage");
+  assert.equal(updates.length, 2);
+  updates[1].finish({ status: "staged", version: 2 });
+  await tick();
+  assert.equal(states.at(-1).endpoints.exit, "fixture-exit");
+  assert.equal(status(), "nym-update-staged");
+  assert.equal(action.visible(), false);
+  controller.disconnect();
+  assert.equal(status(), "nym-update-staged");
+  await connect(app, "fast");
+  assert.equal(states.at(-1).update.version, 2);
+  assert.equal(timers.size, 0);
+  assert.equal(updates.length, 2);
+});
+
+test("scheduled checks never download an offered update or retry a failed download", async () => {
+  const app = await browser({ signed: true });
+  const { controller, updates, timers } = app;
+  await connect(app, "mixnet");
+  updates[0].finish({ status: "available", version: 2 });
+  await tick();
+  const [check] = timers.keys();
+  check();
+  await tick();
+  assert.equal(updates[1].args[2], "check");
+  updates[1].finish({ status: "available", version: 2 });
+  await tick();
+  controller.update("stage");
+  await tick();
+  updates[2].finish({ status: "error" }, 1);
+  await tick();
+  assert.deepEqual([...timers.values()], [15 * 60 * 1000]);
+  const [retry] = timers.keys();
+  retry();
+  await tick();
+  assert.deepEqual(updates.map(update => update.args[2]), ["check", "check", "stage", "check"]);
+});
+
+test("periodic and manual checks share a single retry timer scoped to the route", async () => {
+  const app = await browser({ signed: true });
+  const { updates, timers, clients, states } = app;
+  const { action, status } = await updateSettings(app);
+  await connect(app, "fast");
+  updates[0].finish({ status: "current", version: 1 });
+  await tick();
+  assert.equal(status(), "nym-update-current");
+  assert.deepEqual([...timers.values()], [6 * 60 * 60 * 1000]);
+  const [check] = timers.keys();
+  check();
+  await tick();
+  assert.equal(updates.length, 2);
+  updates[1].finish({ status: "current" }, 1);
+  await tick();
+  assert.equal(status(), "nym-update-error");
+  assert.deepEqual([...timers.values()], [15 * 60 * 1000]);
+  const [retry] = timers.keys();
+  retry();
+  await tick();
+  updates[2].finish({ status: "current", version: 1 });
+  await tick();
+  assert.equal(action.visible(), true);
+  assert.equal(action.disabled(), false);
+  assert.equal(action.getControlConfig({}).l10nId, "nym-check");
+  action.onUserClick();
+  await tick();
+  assert.equal(timers.size, 0);
+  assert.equal(updates[3].args[2], "check");
+  updates[3].finish({ status: "current", version: 1 });
+  await tick();
+  const [stale] = timers.keys();
+  clients[0].send({ error: "tunnel" });
+  await tick();
+  assert.equal(timers.size, 0);
+  stale();
+  await tick();
+  assert.equal(states.at(-1).phase, "offline");
+  assert.equal(status(), "nym-update-idle");
+  assert.equal(updates.length, 4);
+});
+
+test("mode changes cancel and drain old updates before using the new socket", async () => {
+  const app = await browser({ signed: true });
+  const { controller, states, timers, updates } = app;
+  await connect(app, "mixnet");
+  await connect(app, "fast");
+  assert.ok(updates[0].killed);
+  assert.equal(updates.length, 1);
+  updates[0].finish({ status: "available", version: 2 });
+  await tick();
+  assert.equal(updates[1].args.at(-1), "file:///tmp/nym-fast/socks");
+  assert.equal(states.at(-1).update.status, "checking");
+  assert.equal(states.at(-1).endpoints.exit, "fast");
+  await controller.update("stage");
+  assert.equal(updates.length, 2);
+  controller.logout();
+  assert.ok(updates[1].killed);
+  updates[1].finish({ status: "error" }, 1);
+  await tick();
+  assert.equal(states.at(-1).phase, "offline");
+  assert.equal(timers.size, 0);
+});
 
 test("neither mode accepts a proxy before subscription authentication", async () => {
   for (const mode of ["mixnet", "fast"]) {

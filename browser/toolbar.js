@@ -1,21 +1,18 @@
 window.addEventListener("load", () => {
   const { Nym } = ChromeUtils.importESModule("resource://gre/modules/Nym.sys.mjs");
+  ChromeUtils.importESModule("resource://gre/modules/NymUpdateUI.sys.mjs");
   const el = id => document.getElementById(`nym-${id}`);
   const panel = el("panel");
   const icon = el("route");
-  const info = el("info");
   const regions = new Intl.DisplayNames(["en"], { type: "region" });
   const modes = ["mixnet", "fast"];
 
-  function toggle(anchor) {
+  function toggle() {
     if (panel.state !== "closed") {
       panel.hidePopup();
       return;
     }
-    const uri = gBrowser.currentURI;
-    el("destination").textContent = ["http", "https"].includes(uri.scheme)
-      ? uri.displayHost : "Internet";
-    panel.openPopup(anchor, anchor === icon ? "bottomleft topleft" : "bottomright topright");
+    panel.openPopup(icon, "bottomleft topleft");
   }
 
   function showGateway(role, gateway) {
@@ -25,28 +22,17 @@ window.addEventListener("load", () => {
     el(`${role}-key`).textContent = id;
   }
 
-  icon.addEventListener("mousedown", event => event.preventDefault());
-  for (const type of ["click", "keydown"]) {
-    icon.addEventListener(type, event => {
-      if (type === "click" ? event.button !== 0 : !["Enter", " "].includes(event.key)) {
-        return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      toggle(icon);
-    });
-  }
-  info.addEventListener("command", () => toggle(info));
-  el("settings").addEventListener("click", () => {
+  icon.addEventListener("command", toggle);
+  el("settings").addEventListener("command", () => {
     panel.hidePopup();
     window.openPreferences("paneNym");
   });
-  el("fallback").addEventListener("click", () => {
+  el("fallback").addEventListener("command", () => {
     panel.hidePopup();
     Nym.connect("mixnet", window);
   });
   panel.addEventListener("popuphidden", () => { el("details").open = false; });
-  el("disconnect").addEventListener("click", () => {
+  el("disconnect").addEventListener("command", () => {
     panel.hidePopup();
     Nym.disconnect();
   });
@@ -62,9 +48,10 @@ window.addEventListener("load", () => {
 
   function locationChanged() {
     stopWarp();
-    const web = ["http", "https"].includes(gBrowser.currentURI.scheme);
-    icon.hidden = !web;
-    info.hidden = web;
+    const uri = gBrowser.currentURI;
+    const web = ["http", "https"].includes(uri.scheme);
+    el("site").hidden = el("destination").hidden = !web;
+    el("destination").textContent = web ? uri.displayHost : "";
   }
   const viewport = document.getElementById("tabbrowser-tabbox");
   let stopWarp = () => {};
@@ -175,16 +162,13 @@ window.addEventListener("load", () => {
       el(value).setAttribute("aria-pressed", String(active));
     }
     icon.setAttribute("phase", phase);
-    info.setAttribute("tooltiptext", `Nym route · ${status}`);
-    el("card").dataset.phase = phase;
-    el("status").textContent = status;
+    icon.setAttribute("tooltiptext", `Nym route · ${status}`);
     const mixed = mode === "mixnet" && !mixnet?.direct;
-    el("summary").textContent = online ?
-      `${name} · ${mixed ? 5 : 2} hops · All tabs` :
-      busy ? `Checking your ${name} route` : "Browsing is blocked";
+    el("status").textContent = online ? `${name} · ${mixed ? 5 : 2} hops` :
+      busy ? `Connecting to ${name}…` : "Nym is offline";
     el("path").hidden = !online;
-    el("layers").hidden = !mixed;
-    el("selection").textContent = mixnet?.deterministic ? "Deterministic selection" : "Chosen per packet";
+    el("layers").hidden = el("selection").hidden = !mixed;
+    el("selection").textContent = mixnet?.deterministic ? "Deterministic selection" : "Selected per packet";
     if (online) {
       showGateway("entry", endpoints.entry);
       showGateway("exit", endpoints.exit);
@@ -197,17 +181,17 @@ window.addEventListener("load", () => {
       if (!mixnet.anonymous) warnings.push("Anonymous replies off.");
     }
     el("notice").textContent = online ? warnings.join(" ") :
-      busy ? "Traffic stays blocked until the new route is ready." :
-      error ? "" : authenticated ? "Choose a mode to reconnect." : "Log in from a new tab or Nym Settings.";
+      busy ? "Browsing is blocked until the route is ready." :
+      error ? "" : authenticated ? "Choose a mode to reconnect." : "Log in to NymVPN to start browsing.";
     el("fallback").hidden = !(error && authenticated && mode === "fast");
     el("details").hidden = !online;
     el("error").hidden = !error;
     el("error").textContent = error || "";
     el("disconnect").hidden = !busy && !online;
-    el("disconnect").textContent = busy ? "Cancel" : "Disconnect";
+    el("disconnect").label = busy ? "Cancel" : "Disconnect";
     if (error && document.hasFocus() && panel.state === "closed" &&
-        gBrowser.currentURI.spec !== "about:mullvad-browser") {
-      toggle(info.hidden ? icon : info);
+        !["about:home", "about:newtab", "about:privatebrowsing", "about:mullvad-browser"].includes(gBrowser.currentURI.spec)) {
+      toggle();
     }
   });
   window.addEventListener("unload", () => {
