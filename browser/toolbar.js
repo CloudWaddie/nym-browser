@@ -293,7 +293,6 @@ window.addEventListener("load", () => {
     const mixed = mode === "mixnet" && !mixnet?.direct;
     el("status").textContent = online ? `${name} route` :
       busy ? `Connecting to ${name}…` : authenticated ? `${name} is offline` : "Nym is offline";
-    el("scope").textContent = online ? `${mixed ? 5 : 2} hops · All tabs` : "";
     let options = {};
     if (authenticated && !busy) {
       try {
