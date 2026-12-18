@@ -101,15 +101,15 @@ window.addEventListener("load", () => {
       const screenWidth = window.innerWidth;
       const screenHeight = window.innerHeight;
       const zoom = Math.min(window.devicePixelRatio, 1800 / browser.clientWidth);
-      const bounds = new DOMRect(0, 0, browser.clientWidth / browser.fullZoom,
-                                browser.clientHeight / browser.fullZoom);
-      image = await global.drawSnapshot(bounds, zoom * browser.fullZoom, "#161819");
+      const width = Math.round(browser.clientWidth * zoom);
+      const height = Math.round(browser.clientHeight * zoom);
+      image = await global.drawSnapshot(null, zoom * browser.fullZoom, "#161819");
       if (events.signal.aborted || gBrowser.selectedBrowser !== browser ||
-          browser.browsingContext.currentWindowGlobal !== global || !document.hasFocus()) {
+          browser.browsingContext.currentWindowGlobal !== global || !document.hasFocus() ||
+          image.width < width || image.height < height) {
         stop();
         return;
       }
-      const { width, height } = image;
       canvas.id = "nym-warp";
       canvas.width = width;
       canvas.height = height;
