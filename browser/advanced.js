@@ -11,10 +11,11 @@ function element(tag, text) {
   return node;
 }
 
-function fieldControl(field) {
+function fieldControl(field, index, fields) {
   const label = element("label");
   const row = element("div");
-  row.className = field.requires ? "row dependent" : "row";
+  const parent = field.requires?.replace(/^!/, "");
+  row.className = parent && fields[index - 1]?.id === parent ? "row dependent" : "row";
   label.htmlFor = field.id;
   const caption = element("span", field.label);
   const input = element(field.choices || field.kind === "country" ? "select" : "input");
@@ -22,8 +23,9 @@ function fieldControl(field) {
   if (field.kind === "country" || field.choices) {
     let choices = field.choices;
     if (field.kind === "country") {
-      const regions = new Intl.DisplayNames(["en"], { type: "region" });
-      const entries = countries.map(code => [code.toUpperCase(), regions.of(code.toUpperCase())]);
+      const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+      const entries = countries.map(code => code.toUpperCase())
+        .map(code => [code, regions.of(code)]).filter(([, name]) => name);
       choices = { "": "Automatic", ...Object.fromEntries(entries.sort((a, b) => a[1].localeCompare(b[1]))) };
     }
     for (const [value, name] of Object.entries(choices)) {
@@ -53,7 +55,7 @@ function fieldControl(field) {
   } else {
     label.append(caption, input);
   }
-  if (field.unit) {
+  if (field.unit || input.type === "number" || input.type === "select-one") {
     label.append(element("small", field.unit));
   }
   controls.set(field, input);
@@ -150,6 +152,13 @@ function setValue(field, input, value) {
     input.checked = field.invert ? !value : value;
   } else {
     input.value = value ?? "";
+    if (field.kind === "country" && value && input.selectedIndex === -1) {
+      const previous = element("option", `Unknown region (${value})`);
+      previous.value = value;
+      previous.disabled = true;
+      input.append(previous);
+      input.value = value;
+    }
   }
 }
 
