@@ -5,7 +5,18 @@ if [ "$(id -u)" = 0 ]; then
     echo 'Run Nym Browser as your regular user.' >&2
     exit 1
 fi
-cd "$(dirname "$(readlink -f "$0")")/Browser"
+ROOT=$(dirname "$(readlink -f "$0")")
+if [ -f "$ROOT/release.json" ]; then
+    exec 9<"$ROOT"
+    flock -n 9 || exit 1
+    "$ROOT/update.py" apply >/dev/null || {
+        if [ "$?" = 10 ]; then
+            exec 9<&-
+            exec "$ROOT/nym-browser" "$@"
+        fi
+    }
+fi
+cd "$ROOT/Browser"
 export BB_ORIGINAL_HOME="$HOME"
 export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 export HOME="${XDG_DATA_HOME:-$HOME/.local/share}/nym-browser"
@@ -15,4 +26,5 @@ mkdir -p "$HOME/profile"
 if ! ./abicheck >/dev/null 2>&1; then
     export LD_LIBRARY_PATH="$PWD/libstdc++${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
-exec ./nym-bin -app "$PWD/browser/application.ini" -no-remote -profile "$HOME/profile" "$@"
+./nym-bin -app "$PWD/browser/application.ini" -no-remote -profile "$HOME/profile" "$@"
+exit $?

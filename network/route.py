@@ -2,24 +2,30 @@ import asyncio
 import json
 import os
 import signal
+import socket
 import ssl
+import struct
 import sys
-from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fast import fast
-from mixnet import DIRECTORY, GATEWAYS, directory, mixnet
-from transport import relay
+from mixnet import DIRECTORY, GATEWAYS, directory, gateway_info, pick_route
+
+CLIENT = Path(__file__).with_name("nym-browser-proxy")
 
 
 def report(**message):
     print(json.dumps(message), flush=True)
 
 
-async def probe(path):
+async def probe(path, pid=None):
     reader, writer = await asyncio.open_unix_connection(path)
     try:
+        peer = writer.get_extra_info("socket").getsockopt(
+            socket.SOL_SOCKET, socket.SO_PEERCRED, 12
+        )
+        if pid is not None and struct.unpack("3i", peer)[0] != pid:
+            raise ConnectionError
         writer.write(b"\x05\x01\x00")
         if await reader.readexactly(2) != b"\x05\x00":
             raise ConnectionError
@@ -41,57 +47,71 @@ async def probe(path):
         writer.close()
 
 
-@asynccontextmanager
-async def mix_proxy(folder, nodes, gateways):
-    async with mixnet(folder, nodes, gateways) as (client, connect, endpoints):
-        path = folder / "socks"
-
-        async def forward(reader, writer):
-            try:
-                remote = await connect()
-                await relay((reader, writer), remote)
-            except OSError:
-                pass
-            finally:
-                writer.close()
-
-        async with await asyncio.start_unix_server(forward, path):
-            yield path, client, endpoints
+async def message(client):
+    data = json.loads(await client.stdout.readline())
+    if "error" in data:
+        raise RuntimeError(data["error"])
+    return data
 
 
-@asynccontextmanager
-async def verified_route(mode, control):
-    if mode == "fast":
-        with TemporaryDirectory(prefix="nym-", dir="/tmp") as temp:
-            async with fast(Path(temp), control, report) as route:
-                await asyncio.wait_for(probe(route[0]), 30)
-                yield route
-        return
-
-    described, gateways = await asyncio.gather(
-        asyncio.to_thread(directory, DIRECTORY), asyncio.to_thread(directory, GATEWAYS)
-    )
-    nodes = [row["description"] for row in described["data"]]
-    for _ in range(3):
-        with TemporaryDirectory(prefix="nym-", dir="/tmp") as temp:
-            async with AsyncExitStack() as stack:
-                try:
-                    route = await stack.enter_async_context(
-                        mix_proxy(Path(temp), nodes, gateways)
-                    )
-                    await asyncio.wait_for(probe(route[0]), 25)
-                except (OSError, EOFError):
-                    continue
-                yield route
-                return
-    raise RuntimeError("gateway")
+async def establish(client, path, mode):
+    if (await message(client)).get("authenticated") is not True:
+        raise RuntimeError("invalid")
+    report(authenticated=True)
+    if mode == "mixnet":
+        gateways, nodes = await asyncio.gather(
+            asyncio.to_thread(directory, GATEWAYS),
+            asyncio.to_thread(directory, DIRECTORY),
+        )
+        entry, provider, _ = pick_route(
+            [row["description"] for row in nodes["data"]], gateways
+        )
+        client.stdin.write(f"{entry} {provider}\n".encode())
+        await client.stdin.drain()
+    else:
+        try:
+            gateways = await asyncio.to_thread(directory, GATEWAYS)
+        except (OSError, ValueError):
+            gateways = []
+    route = await message(client)
+    if not route["entry"] or not route["exit"] or route["entry"] == route["exit"]:
+        raise ConnectionError
+    async with asyncio.timeout(90 if mode == "mixnet" else 45):
+        while not path.is_socket():
+            if client.returncode is not None:
+                raise ConnectionError
+            await asyncio.sleep(0.05)
+        await probe(path, client.pid)
+    return {role: gateway_info(gateways, route[role]) for role in ("entry", "exit")}
 
 
 async def run(mode, control):
-    async with verified_route(mode, control) as (path, process, endpoints):
-        report(ready=path.as_uri(), endpoints=endpoints)
-        await process.wait()
-        raise ConnectionError
+    report(account=True)
+    code = await control.readline()
+    if not code.endswith(b"\n") or len(code.split()) != 24:
+        raise RuntimeError("invalid")
+    with TemporaryDirectory(prefix="nym-", dir="/tmp") as temp:
+        path = Path(temp) / "socks"
+        client = await asyncio.create_subprocess_exec(
+            CLIENT,
+            mode,
+            env={"HOME": str(Path.home()), "NYM_BROWSER_SOCKET": str(path)},
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            client.stdin.write(code)
+            await client.stdin.drain()
+            del code
+            endpoints = await asyncio.wait_for(establish(client, path, mode), 240)
+            report(ready=path.as_uri(), endpoints=endpoints)
+            await message(client)
+            raise ConnectionError
+        finally:
+            if client.returncode is None:
+                client.kill()
+            await client.wait()
 
 
 async def main(mode):

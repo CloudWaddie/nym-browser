@@ -1,6 +1,5 @@
 import asyncio
 import os
-import socket
 import sys
 import tempfile
 import unittest
@@ -9,7 +8,6 @@ from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "network"))
 
-import fast
 import mixnet
 import route
 
@@ -58,19 +56,6 @@ class MixnetTests(unittest.TestCase):
         )
         self.assertIsNone(mixnet.gateway_info(gateways, "missing")["country"])
 
-    def test_fast_route_from_live_status_format(self):
-        status = "State: Connected wg to 192.0.2.2:123 [EntryKey] → 192.0.2.3:456 [ExitKey] via bridge 192.0.2.4:443\n"
-        self.assertEqual(
-            fast.tunnel_gateways(status.encode()),
-            {"entry": "EntryKey", "exit": "ExitKey"},
-        )
-        for invalid in (
-            "State: Disconnected",
-            status.replace("Connected", "Connecting"),
-            status.replace("wg", "mix"),
-        ):
-            self.assertIsNone(fast.tunnel_gateways(invalid.encode()))
-
     def test_no_single_gateway_fallback(self):
         with self.assertRaises(IndexError):
             mixnet.pick_route([node("only", exit=True)], self.gateways)
@@ -81,30 +66,52 @@ class MixnetTests(unittest.TestCase):
                 [node("entry"), node("unprobed", exit=True)], self.gateways
             )
 
-    def test_only_managed_listener_is_accepted(self):
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-            self.assertFalse(mixnet.owned_by(os.getpid(), port))
-            listener.listen()
-            self.assertTrue(mixnet.owned_by(os.getpid(), port))
-            with patch("mixnet.os.readlink", return_value="socket:[0]"):
-                self.assertFalse(mixnet.owned_by(os.getpid(), port))
-
-    def test_client_stats(self):
-        with tempfile.TemporaryDirectory() as folder:
-            config = Path(folder) / "config.toml"
-            config.write_text(
-                "[core.debug.stats_reporting]\nenabled = true\n[other]\nenabled = true\n"
-            )
-            mixnet.disable_stats(config)
-            self.assertEqual(
-                config.read_text(),
-                "[core.debug.stats_reporting]\nenabled = false\n[other]\nenabled = true\n",
-            )
-
 
 class NetworkTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_managed_listener_is_accepted(self):
+        received = asyncio.get_running_loop().create_future()
+
+        async def impostor(reader, writer):
+            received.set_result(await reader.read())
+            writer.close()
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "socks"
+            async with await asyncio.start_unix_server(impostor, path):
+                with self.assertRaises(ConnectionError):
+                    await route.probe(path, os.getpid() + 1)
+                self.assertEqual(await asyncio.wait_for(received, 1), b"")
+
+    async def test_fast_route_from_live_status_format(self):
+        client = AsyncMock(pid=17)
+        client.stdout.readline.side_effect = [
+            b'{"authenticated":true}',
+            b'{"entry":"EntryKey","exit":"ExitKey"}',
+        ]
+        path = Path("/tmp/unconnected")
+        with (
+            patch("route.report"),
+            patch("route.directory", return_value=[]),
+            patch("route.probe") as probe,
+            patch.object(Path, "is_socket", return_value=True),
+        ):
+            endpoints = await route.establish(client, path, "fast")
+            self.assertEqual(endpoints["entry"]["id"], "EntryKey")
+            self.assertEqual(endpoints["exit"]["id"], "ExitKey")
+            probe.assert_awaited_once_with(path, 17)
+            for invalid in [
+                b'{"error":"tunnel"}',
+                b'{"entry":"same","exit":"same"}',
+                b"{}",
+            ]:
+                client.stdout.readline.side_effect = [
+                    b'{"authenticated":true}',
+                    invalid,
+                ]
+                with self.assertRaises((ConnectionError, RuntimeError, KeyError)):
+                    await route.establish(client, path, "fast")
+            probe.assert_awaited_once()
+
     async def test_failed_socks_handshake_never_verifies(self):
         async def reject(reader, writer):
             await reader.readexactly(3)
@@ -118,43 +125,28 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
                     await route.probe(path)
 
     async def test_fast_never_opens_an_unbound_socket(self):
+        client = AsyncMock()
+        client.stdout.readline.side_effect = [
+            b'{"authenticated":true}',
+            b'{"error":"tunnel"}',
+        ]
         with (
-            patch("fast.socket.socket") as make_socket,
-            patch("fast.asyncio.open_connection") as connect,
+            patch("route.report"),
+            patch("route.directory", return_value=[]),
+            patch("route.asyncio.open_connection") as connect,
+            patch("route.probe") as probe,
         ):
-            make_socket.return_value.setsockopt.side_effect = OSError("No exit")
-            with self.assertRaises(OSError):
-                await fast.open_tunnel("1.1.1.1", 443)
-            make_socket.return_value.setsockopt.assert_called_once_with(
-                socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"tun1\0"
-            )
+            with self.assertRaisesRegex(RuntimeError, "tunnel"):
+                await route.establish(client, Path("/tmp/unconnected"), "fast")
             connect.assert_not_called()
+            probe.assert_not_called()
 
-    async def test_fast_denies_loopback_and_non_connect_commands(self):
-        for request in (
-            b"\x05\x01\x00\x01\x7f\x00\x00\x01\x01\xbb",
-            b"\x05\x03\x00\x01",
-        ):
-            reader = asyncio.StreamReader()
-            reader.feed_data(b"\x05\x01\x00" + request)
-            reader.feed_eof()
-            with (
-                patch("fast.open_tunnel") as connect,
-                patch("fast.socket.socket") as writer,
-            ):
-                await fast.serve(reader, writer)
-                connect.assert_not_called()
-                writer.close.assert_called_once()
-
-    async def test_fast_requires_tun_before_starting(self):
-        with patch("fast.os.access", return_value=False), patch("fast.child") as start:
-            with self.assertRaisesRegex(RuntimeError, "tun"):
-                async with fast.fast(Path("/tmp"), None, None):
-                    self.fail("Fast started without TUN")
-            start.assert_not_called()
-
-    async def test_invalid_dns_name_is_not_forwarded(self):
-        with patch("fast.open_tunnel", new_callable=AsyncMock) as connect:
-            with self.assertRaises(ValueError):
-                await fast.resolve(b"name\r\nHeader: value")
-            connect.assert_not_called()
+    async def test_login_precedes_directory_and_gateway_access(self):
+        for mode in ("fast", "mixnet"):
+            client = AsyncMock()
+            client.stdout.readline.return_value = b'{"error":"subscription"}'
+            with patch("route.directory") as directory, patch("route.probe") as probe:
+                with self.assertRaisesRegex(RuntimeError, "subscription"):
+                    await route.establish(client, Path("/tmp/unconnected"), mode)
+                directory.assert_not_called()
+                probe.assert_not_called()

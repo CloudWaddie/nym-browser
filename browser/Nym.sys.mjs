@@ -3,10 +3,11 @@ import { Subprocess } from "resource://gre/modules/Subprocess.sys.mjs";
 const blocked = "file:///dev/null";
 const proxy = "network.proxy.socks";
 const errors = {
-  tun: "Fast needs access to /dev/net/tun. You can still use Mixnet on this device.",
-  namespace: "Fast couldn’t create a private network. Check Linux user namespaces and TUN access.",
   invalid: "NymVPN couldn’t log in. Check your 24-word access code.",
-  tunnel: "Fast couldn’t connect. Check your NymVPN subscription and try again.",
+  subscription: "An active NymVPN subscription is required.",
+  devices: "NymVPN couldn’t register this browser. Check your available device slots.",
+  bandwidth: "NymVPN couldn’t provide bandwidth. Check your account and try again.",
+  tunnel: "Fast couldn’t establish both WireGuard hops.",
   gateway: "No Mixnet route responded. Try again to choose new gateways.",
   unavailable: "The route couldn’t be verified. Browsing is blocked.",
 };
@@ -14,7 +15,8 @@ const errors = {
 class NymConnection {
   #listeners = new Set();
   #session = null;
-  #state = { phase: "offline", mode: "mixnet" };
+  #code = "";
+  #state = { phase: "offline", mode: "mixnet", authenticated: false, update: { status: "unsupported" } };
 
   subscribe(listener) {
     this.#listeners.add(listener);
@@ -23,7 +25,10 @@ class NymConnection {
   }
 
   #publish(phase, extra = {}) {
-    this.#state = { mode: this.#state.mode, phase, ...extra };
+    this.#state = {
+      mode: this.#state.mode, phase, authenticated: !!this.#code,
+      update: { status: "unsupported" }, ...extra,
+    };
     for (const listener of this.#listeners) {
       try {
         listener(this.#state);
@@ -53,16 +58,62 @@ class NymConnection {
   disconnect() {
     const session = this.#session;
     this.#session = null;
-    session?.proc?.stdin.close();
+    this.#stop(session);
     this.#route(blocked);
     this.#publish("offline");
+  }
+
+  #stop(session) {
+    if (session?.proc && !session.closed) {
+      session.closed = true;
+      session.proc.stdin.close()?.catch(() => {});
+    }
+  }
+
+  logout() {
+    this.#code = "";
+    this.disconnect();
+  }
+
+  async update(action) {
+    const session = this.#session;
+    if (!session?.address || session.updating || !["stage", "check"].includes(action) ||
+        (action === "stage" && this.#state.update.status !== "available")) {
+      return;
+    }
+    session.updating = true;
+    const publish = update => {
+      if (this.#session === session) {
+        this.#publish("connected", { endpoints: this.#state.endpoints, update });
+      }
+    };
+    try {
+      const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent;
+      const marker = root.clone();
+      marker.append("release.json");
+      if (!marker.exists()) {
+        return;
+      }
+      publish({ status: action === "stage" ? "staging" : "checking" });
+      const proc = await Subprocess.call({
+        command: "/usr/bin/python3",
+        arguments: ["-I", `${root.path}/update.py`, action, session.address],
+      });
+      const status = await proc.stdout.readString();
+      await proc.wait();
+      publish(JSON.parse(status));
+    } catch {
+      publish({ status: "error" });
+    } finally {
+      session.updating = false;
+    }
   }
 
   async connect(mode, win) {
     if (!["mixnet", "fast"].includes(mode) || (this.#session && this.#state.mode === mode)) {
       return;
     }
-    this.#session?.proc?.stdin.close();
+    this.#stop(this.#session);
     const session = {};
     this.#session = session;
     try {
@@ -92,7 +143,11 @@ class NymConnection {
             session.error = message.error;
             return;
           }
-          if (message.account && mode === "fast") {
+          if (message.account) {
+            if (this.#code) {
+              await proc.stdin.write(this.#code + "\n");
+              continue;
+            }
             if (win.closed || !win.document.hasFocus() ||
                 win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal !== origin) {
               this.disconnect();
@@ -101,7 +156,7 @@ class NymConnection {
             const phrase = { value: "" };
             const accepted = Services.prompt.promptPassword(
               win, "Log in to NymVPN",
-              "Enter your 24-word access code. The NymVPN client saves this account on this device.",
+              "Enter your 24-word access code. This registers the browser as a device. Your code is kept in memory until you log out or quit.",
               phrase, null, {}
             );
             if (session !== this.#session) {
@@ -117,18 +172,29 @@ class NymConnection {
               session.error = "invalid";
               return;
             }
+            session.code = code;
             await proc.stdin.write(code + "\n");
-          } else if (/^file:\/\/\/tmp\/nym-[\w-]+\/socks$/.test(message.ready)) {
+          } else if (message.authenticated && (session.code || this.#code)) {
+            this.#code = session.code || this.#code;
+            delete session.code;
+            session.authenticated = true;
+            this.#publish("connecting", { mode });
+          } else if (session.authenticated && /^file:\/\/\/tmp\/nym-[\w-]+\/socks$/.test(message.ready)) {
             this.#route(message.ready);
+            session.address = message.ready;
             this.#publish("connected", { endpoints: message.endpoints });
+            this.update("check");
           }
         }
       }
     } catch (error) {
       console.error("Nym connection failed", error.name);
     } finally {
-      session.proc?.stdin.close();
+      this.#stop(session);
       if (this.#session === session) {
+        if (["invalid", "subscription", "devices"].includes(session.error)) {
+          this.#code = "";
+        }
         this.#session = null;
         this.#route(blocked);
         this.#publish("offline", { error: errors[session.error] || errors.unavailable });
@@ -138,4 +204,4 @@ class NymConnection {
 }
 
 export const Nym = new NymConnection();
-Services.obs.addObserver(() => Nym.disconnect(), "quit-application-granted");
+Services.obs.addObserver(() => Nym.logout(), "quit-application-granted");

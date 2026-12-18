@@ -7,16 +7,26 @@
       <html:li>This browser</html:li>
       <html:li>
         <html:strong id="nym-entry"/>
-        <html:span>Entry gateway <html:code id="nym-entry-key"/></html:span>
+        <html:span>Entry gateway</html:span>
       </html:li>
       <html:li id="nym-layers">3 mix nodes<html:span>Chosen per packet</html:span></html:li>
       <html:li>
         <html:strong id="nym-exit"/>
-        <html:span>Exit gateway <html:code id="nym-exit-key"/></html:span>
+        <html:span>Exit gateway</html:span>
       </html:li>
       <html:li id="nym-destination"/>
     </html:ol>
     <html:p id="nym-notice"/>
+    <html:details id="nym-details">
+      <html:summary>Details</html:summary>
+      <html:div id="nym-keys">
+        Entry<html:code id="nym-entry-key"/>
+        Exit<html:code id="nym-exit-key"/>
+      </html:div>
+      <html:p id="nym-error"/>
+    </html:details>
+    <html:button id="nym-fallback" hidden="hidden">Use Mixnet</html:button>
     <html:button id="nym-disconnect">Disconnect</html:button>
+    <html:button id="nym-settings">Nym Settings</html:button>
   </html:div>
 </panel>

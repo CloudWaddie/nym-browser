@@ -1,3 +1,4 @@
+import getpass
 import json
 import os
 import subprocess
@@ -11,6 +12,42 @@ APP = Path(__file__).resolve().parents[1] / "dist/nym-browser/Browser"
 
 
 class BundleTests(unittest.TestCase):
+    def test_both_modes_require_an_account_without_tun(self):
+        network = APP / "network"
+        self.assertEqual(
+            {p.name for p in network.iterdir() if p.is_file()},
+            {"nym-browser-proxy", "route.py", "mixnet.py"},
+        )
+        self.assertNotIn(b"/dev/net/tun", (network / "nym-browser-proxy").read_bytes())
+        for mode in ("fast", "mixnet"):
+            with subprocess.Popen(
+                [sys.executable, network / "route.py", mode],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            ) as proc:
+                self.assertEqual(json.loads(proc.stdout.readline()), {"account": True})
+                proc.stdin.write(b"notaword " * 24 + b"\n")
+                proc.stdin.flush()
+                self.assertEqual(
+                    json.loads(proc.stdout.readline()), {"error": "invalid"}
+                )
+                self.assertEqual(proc.wait(timeout=5), 0)
+                self.assertEqual(proc.stdout.read(), b"")
+
+    def test_native_settings_and_login(self):
+        with ZipFile(APP / "browser/omni.ja") as archive:
+            root = "chrome/browser/content/browser/"
+            self.assertIn(
+                b'view="paneNym"', archive.read(root + "preferences/preferences.xhtml")
+            )
+            self.assertIn(
+                b"nym/settings.mjs", archive.read(root + "preferences/preferences.js")
+            )
+            home = archive.read(root + "mullvad-browser/aboutMullvadBrowser.html")
+            self.assertNotIn(b"guest", home)
+            self.assertNotIn(b"<input", home)
+            self.assertNotIn(b"warp.svg", archive.read(root + "nym/toolbar.css"))
+
     def test_proxy_defaults(self):
         with ZipFile(APP / "browser/omni.ja") as browser:
             prefs = browser.read("defaults/preferences/000-mullvad-browser.js").decode()
@@ -51,13 +88,30 @@ class BundleTests(unittest.TestCase):
         os.getenv("NYM_TEST_LIVE") == "1", "contacts a real Nym gateway"
     )
     def test_live_mixnet(self):
+        self.live_route("mixnet")
+
+    @unittest.skipUnless(
+        os.getenv("NYM_TEST_LIVE") == "1", "contacts a real Nym gateway"
+    )
+    def test_live_fast(self):
+        self.live_route("fast")
+
+    def live_route(self, mode):
         script = APP / "network/route.py"
         with subprocess.Popen(
-            [sys.executable, script, "mixnet"],
+            [sys.executable, script, mode],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         ) as proc:
             try:
+                self.assertEqual(json.loads(proc.stdout.readline()), {"account": True})
+                code = getpass.getpass("NymVPN access code: ")
+                proc.stdin.write(code.strip().encode() + b"\n")
+                proc.stdin.flush()
+                del code
+                self.assertEqual(
+                    json.loads(proc.stdout.readline()), {"authenticated": True}
+                )
                 status = json.loads(proc.stdout.readline())
                 self.assertIn("ready", status)
                 path = Path(urlparse(status["ready"]).path)

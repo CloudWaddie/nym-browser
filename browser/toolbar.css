@@ -51,7 +51,7 @@
   color: #0b1c12;
   cursor: default;
 }
-#nym-controls[phase="connecting"] button:disabled { background: #ffd584; }
+#nym-controls[phase="connecting"] button:disabled { background: #b9f7d4; }
 #nym-panel {
   --panel-background: #131918;
   --panel-color: white;
@@ -91,6 +91,68 @@
 }
 #nym-path li:is(:first-child, :last-child)::after { background: #5bf0a0; }
 #nym-path span, #nym-notice { display: block; margin-top: 3px; color: #acbbb4; font-size: 12px; font-weight: 400; }
-#nym-path code { margin-inline-start: 5px; color: #b3dfc6; }
+#nym-details { color: #bcc8c3; margin-top: 14px; font-size: 12px; }
+#nym-details summary { cursor: pointer; }
+#nym-keys { padding-top: 12px; }
+#nym-keys code { display: block; font-size: 11px; color: #b3dfc6; overflow-wrap: anywhere; user-select: text; margin-block: 3px 8px; }
 #nym-notice { margin: 14px 0 0; line-height: 1.5; }
 #nym-card button { margin-top: 16px; padding: 9px; border: 1px solid #41524a; width: 100%; font-size: 13px; }
+#nym-card #nym-settings { margin-top: 6px; border: none; color: #b5c7bd; }
+#nym-card #nym-fallback { background: #5bf0a0; color: #0b1c12; }
+
+#tabbrowser-tabbox[nym-connecting] {
+  position: relative;
+  overflow: clip;
+  isolation: isolate;
+  --nym-sweep: 18deg;
+}
+#tabbrowser-tabbox[nym-connecting="fast"] { --nym-sweep: 107deg; }
+#nym-warp {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+#tabbrowser-tabbox[nym-connecting]::after,
+#tabbrowser-tabbox[nym-connecting]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: conic-gradient(from var(--nym-sweep),
+    #38f594, #9bffd6 14deg, white 28deg 36deg, #afffdb 45deg, #3ff998 58deg,
+    #12ca9270 97deg, #17e288 156deg, #beffe2 187deg, white 197deg 206deg,
+    #8efccc 218deg, #26f48b 231deg, #00d29470 277deg, #38f594);
+  opacity: .12;
+}
+#tabbrowser-tabbox[nym-connecting]::before {
+  --falloff: #000, #000a 10%, #0004 32%, #0001 64%, transparent;
+  mask-image: linear-gradient(to right, var(--falloff)), linear-gradient(to left, var(--falloff)),
+              linear-gradient(to bottom, var(--falloff)), linear-gradient(to top, var(--falloff));
+  mask-size: 8vw 100%, 8vw 100%, 100% 8vw, 100% 8vw;
+  mask-position: left, right, top, bottom;
+  mask-repeat: no-repeat;
+}
+#tabbrowser-tabbox[nym-connecting]::after {
+  --nym-sweep: 54deg;
+  padding: 3px;
+  border-radius: 20px;
+  mask: linear-gradient(white, white) content-box, linear-gradient(white, white);
+  mask-composite: exclude;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #tabbrowser-tabbox[nym-connecting]::before,
+  #tabbrowser-tabbox[nym-connecting]::after {
+    animation: nym-sweep 1.35s both;
+  }
+  #tabbrowser-tabbox[nym-connecting]::after {
+    animation-delay: .09s;
+  }
+}
+@keyframes nym-sweep {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: .12; }
+}
