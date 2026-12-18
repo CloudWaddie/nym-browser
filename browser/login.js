@@ -18,7 +18,7 @@ window.NymLogin = {
       dialog.style.width = `${rect.width}px`;
       dialog.style.height = `${rect.height}px`;
     }
-    const progress = { onLocationChange: cancel };
+    const progress = { onLocationChange: close };
     gBrowser.addProgressListener(progress);
     const observer = new ResizeObserver(fit);
     observer.observe(viewport);
@@ -27,9 +27,9 @@ window.NymLogin = {
       gBrowser.removeProgressListener(progress);
     });
     for (const name of ["TabSelect", "unload"]) {
-      window.addEventListener(name, cancel, { signal });
+      window.addEventListener(name, close, { signal });
     }
-    dialog.addEventListener("cancel", cancel, { signal });
+    dialog.addEventListener("cancel", cancel ?? close, { signal });
     try {
       fit();
       dialog.showModal();
@@ -42,20 +42,16 @@ window.NymLogin = {
 
   request() {
     const { promise, resolve } = Promise.withResolvers();
-    const { dialog, signal, close } = this.open("nym-login-template", cancel);
+    const { dialog, signal, close } = this.open("nym-login-template");
     const field = dialog.querySelector("#nym-code");
     const count = dialog.querySelector("#nym-count");
     const meter = dialog.querySelector("#nym-meter");
     const error = dialog.querySelector("#nym-code-error");
 
-    function finish(value) {
+    signal.addEventListener("abort", () => {
       field.value = "";
-      close();
-      resolve(value);
-    }
-    function cancel() {
-      finish(null);
-    }
+      resolve(null);
+    });
     function update() {
       const words = field.value.trim().split(/\s+/).filter(Boolean);
       count.textContent = `${words.length} / 24 words`;
@@ -71,10 +67,11 @@ window.NymLogin = {
         field.focus();
         return;
       }
-      finish(field.value);
+      resolve(field.value);
+      close();
     }
     window.addEventListener("deactivate", () => { field.revealPassword = false; }, { signal });
-    dialog.querySelector("#nym-back-login").addEventListener("click", cancel, { signal });
+    dialog.querySelector("#nym-back-login").addEventListener("click", close, { signal });
     dialog.querySelector("#nym-submit").addEventListener("click", submit, { signal });
     field.addEventListener("input", update, { signal });
     field.addEventListener("keydown", event => {
@@ -96,7 +93,7 @@ window.NymLogin = {
       update();
     }, { signal });
     field.focus();
-    return { promise, cancel };
+    return { promise, cancel: close };
   },
 
   follow(nym, mode) {
@@ -128,7 +125,7 @@ window.NymLogin = {
         const [heading, detail] = {
           invalid: ["Incorrect access code", "Check the spelling and order of all 24 words, then enter your code again."],
           devices: ["Couldn’t add this browser", "Check your device slots in NymVPN. If they’re full, remove an unused device and try again."],
-          subscription: ["Subscription required", "Activate or renew your NymVPN subscription, then log in again."],
+          subscription: ["Paid subscription required", "Subscribe or renew your NymVPN plan at nym.com, then log in again."],
         }[errorKind] || [authenticated ? "Couldn’t connect" : "Couldn’t log in", error];
         dialog.dataset.step = "error";
         dialog.toggleAttribute("data-invalid", errorKind === "invalid");

@@ -488,6 +488,45 @@ test("quitting during entry or verification leaves a fresh login available", asy
   }
 });
 
+test("leaving login progress dismisses the view without disconnecting other tabs", async () => {
+  const login = await readFile(new URL("../browser/login.js", import.meta.url), "utf8");
+  for (const action of ["TabSelect", "navigate", "cancel"]) {
+    const window = new EventTarget();
+    const dialog = Object.assign(new EventTarget(), {
+      dataset: {}, style: {}, querySelector: () => new EventTarget(),
+      showModal() {}, close() {}, remove() {},
+    });
+    const document = {
+      body: { append() {} },
+      getElementById: () => ({
+        content: { firstElementChild: { cloneNode: () => dialog } },
+        getBoundingClientRect: () => ({}),
+      }),
+    };
+    let listener, disconnected = false, unsubscribed = false;
+    const gBrowser = {
+      addProgressListener(value) { listener = value; },
+      removeProgressListener() { listener = null; },
+    };
+    vm.runInNewContext(login, {
+      window, document, gBrowser, AbortController, clearTimeout,
+      ResizeObserver: class { observe() {} disconnect() {} },
+    });
+    window.NymLogin.follow({
+      subscribe(update) {
+        update({ phase: "connecting", mode: "fast", authenticated: false });
+        return () => { unsubscribed = true; };
+      },
+      disconnect() { disconnected = true; },
+    }, "fast");
+    if (action === "navigate") listener.onLocationChange();
+    else (action === "cancel" ? dialog : window).dispatchEvent(new Event(action));
+    assert.equal(listener, null);
+    assert.equal(unsubscribed, true);
+    assert.equal(disconnected, action === "cancel");
+  }
+});
+
 test("neither mode accepts a proxy before subscription authentication", async () => {
   for (const mode of ["mixnet", "fast"]) {
     const { controller, clients, addresses, states } = await browser();
