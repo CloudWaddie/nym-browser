@@ -1,7 +1,7 @@
 <toolbaritem id="nym-controls" removable="false" align="center">
   <toolbarbutton id="nym-info" class="toolbarbutton-1" tooltiptext="Nym route" aria-label="Nym route" aria-haspopup="dialog"/>
   <html:div id="nym-modes" role="group" aria-label="Nym mode" hidden="hidden">
-    <html:button id="nym-mixnet" title="Mixnet · 5 hops with cover traffic">Mixnet</html:button>
+    <html:button id="nym-mixnet" title="Connect to Mixnet">Mixnet</html:button>
     <html:button id="nym-fast" title="Fast · 2 hops with WireGuard">Fast</html:button>
   </html:div>
 </toolbaritem>

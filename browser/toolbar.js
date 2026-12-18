@@ -52,6 +52,9 @@ window.addEventListener("load", () => {
   });
   for (const mode of modes) {
     el(mode).addEventListener("click", () => {
+      if (el(mode).getAttribute("aria-pressed") === "true") {
+        return;
+      }
       panel.hidePopup();
       Nym.connect(mode, window);
     });
@@ -149,7 +152,7 @@ window.addEventListener("load", () => {
   }
 
   let connecting;
-  const unsubscribe = Nym.subscribe(({ phase, mode, error, endpoints, authenticated }) => {
+  const unsubscribe = Nym.subscribe(({ phase, mode, error, endpoints, authenticated, mixnet }) => {
     const online = phase === "connected";
     const busy = phase === "connecting";
     const name = mode === "mixnet" ? "Mixnet" : "Fast";
@@ -170,27 +173,34 @@ window.addEventListener("load", () => {
     for (const value of modes) {
       const active = value === mode && (busy || online);
       el(value).setAttribute("aria-pressed", String(active));
-      el(value).disabled = active;
     }
     icon.setAttribute("phase", phase);
     info.setAttribute("tooltiptext", `Nym route · ${status}`);
     el("card").dataset.phase = phase;
     el("status").textContent = status;
+    const mixed = mode === "mixnet" && !mixnet?.direct;
     el("summary").textContent = online ?
-      (mode === "mixnet" ? "Mixnet · 5 hops · All tabs" : "Fast · 2 hops · All tabs") :
+      `${name} · ${mixed ? 5 : 2} hops · All tabs` :
       busy ? `Checking your ${name} route` : "Browsing is blocked";
     el("path").hidden = !online;
-    el("layers").hidden = mode !== "mixnet";
+    el("layers").hidden = !mixed;
+    el("selection").textContent = mixnet?.deterministic ? "Deterministic selection" : "Chosen per packet";
     if (online) {
       showGateway("entry", endpoints.entry);
       showGateway("exit", endpoints.exit);
     }
-    el("notice").textContent = online ? "Switching modes keeps your tabs and cookies." :
+    const warnings = [];
+    if (online && mixnet) {
+      if (mixnet.direct) warnings.push("Mix nodes bypassed.");
+      if (!mixnet.poisson) warnings.push("Randomized sending off.");
+      if (!mixnet.loop) warnings.push("Loop cover off.");
+      if (!mixnet.anonymous) warnings.push("Anonymous replies off.");
+    }
+    el("notice").textContent = online ? warnings.join(" ") :
       busy ? "Traffic stays blocked until the new route is ready." :
-      error ? `${name} couldn’t connect.` : authenticated ? "Choose a mode to reconnect." : "Log in from a new tab or Nym Settings.";
+      error ? "" : authenticated ? "Choose a mode to reconnect." : "Log in from a new tab or Nym Settings.";
     el("fallback").hidden = !(error && authenticated && mode === "fast");
-    el("details").hidden = !online && !error;
-    el("keys").hidden = !online;
+    el("details").hidden = !online;
     el("error").hidden = !error;
     el("error").textContent = error || "";
     el("disconnect").hidden = !busy && !online;

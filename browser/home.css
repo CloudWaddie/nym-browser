@@ -26,7 +26,8 @@ h1 img { height: .72em; filter: brightness(0) invert(1); }
 p { color: #b8bbbd; margin: 0 0 28px; line-height: 1.45; }
 #error { color: #ffbb94; font-size: 14px; }
 button {
-  width: 100%;
+  width: min(100%, 240px);
+  color: #f7faf8;
   min-height: 44px;
   padding: 10px 16px;
   border: none;
