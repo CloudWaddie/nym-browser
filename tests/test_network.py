@@ -175,6 +175,78 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             mixnet.pick_route(nodes, gateways, options, countries=countries)
         self.assertEqual(countries, {"entry": ["NL"], "exit": []})
 
+    def test_new_exit_excludes_old_gateway_and_shared_addresses(self):
+        gateways = [
+            dict(self.fast_gateway(key, country), ip_addresses=[address])
+            for key, country, address in (
+                ("entry", "NL", "192.0.2.1"),
+                ("exit", "CH", "192.0.2.2"),
+                ("alias", "CH", "192.0.2.2"),
+                ("other", "CH", "192.0.2.3"),
+                ("wrong", "US", "192.0.2.4"),
+            )
+        ]
+        options = {
+            "route.entry_country": "NL",
+            "route.exit_country": "CH",
+            "rotate_from": "exit",
+        }
+        eligible = set()
+        self.assertEqual(
+            mixnet.pick_route(None, gateways, options, eligible_exits=eligible)[:2],
+            ("entry", "other"),
+        )
+        self.assertEqual(eligible, {"exit", "alias", "other"})
+        with self.assertRaises(IndexError):
+            mixnet.pick_route(None, gateways[:3], options)
+
+    def test_rotation_keeps_mixnet_pins_and_fails_if_only_exit_is_pinned(self):
+        nodes = [node("entry"), node("exit", exit=True), node("only", exit=True)]
+        options = {"route.entry_id": "entry", "rotate_from": "exit"}
+        self.assertEqual(
+            mixnet.pick_route(nodes, MixnetTests.gateways, options)[:2],
+            ("entry", "key.key@only"),
+        )
+        options["route.exit_id"] = "exit"
+        with self.assertRaises(IndexError):
+            mixnet.pick_route(nodes, MixnetTests.gateways, options)
+
+    async def test_rotation_is_one_shot_and_not_an_sdk_setting(self):
+        previous = "a" * 44
+        for mode in ("mixnet", "fast"):
+            with self.subTest(mode=mode):
+                control = asyncio.StreamReader()
+                code = b"fixture " * 24 + b"\n"
+                control.feed_data(
+                    b'{"rotate_from":"' + previous.encode() + b'"}\n' + code
+                )
+                client = Mock(returncode=None, wait=AsyncMock())
+                client.stdin.drain = AsyncMock()
+                with (
+                    patch(
+                        "route.asyncio.create_subprocess_exec", return_value=client
+                    ) as start,
+                    patch(
+                        "route.establish", side_effect=RuntimeError("no_alternative")
+                    ) as establish,
+                    patch("route.report"),
+                    self.assertRaisesRegex(RuntimeError, "no_alternative"),
+                ):
+                    await route.run(mode, control, True)
+                self.assertEqual(
+                    establish.await_args.args[-1], {"rotate_from": previous}
+                )
+                if mode == "mixnet":
+                    self.assertEqual(
+                        client.stdin.write.call_args_list, [call(b"{}\n"), call(code)]
+                    )
+                else:
+                    self.assertEqual(
+                        start.call_args.args, (route.CLIENT, "fast", "--select")
+                    )
+                    client.stdin.write.assert_called_once_with(code)
+                client.kill.assert_called_once()
+
     async def test_selected_fast_pair_is_checked_before_browsing(self):
         gateways = [self.fast_gateway("a", "NL"), self.fast_gateway("b", "CH")]
         client = Mock(pid=27)

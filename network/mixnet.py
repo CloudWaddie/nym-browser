@@ -62,7 +62,19 @@ def candidates(nodes, gateways):
     return entries, exits
 
 
-def pick_route(nodes, gateways, options=None, *, countries=None):
+def alternative_exits(gateways, eligible, current):
+    addresses = {
+        item["identity_key"]: set(item.get("ip_addresses") or ()) for item in gateways
+    }
+    previous = addresses.get(current, set())
+    return {
+        key
+        for key in eligible
+        if key != current and previous.isdisjoint(addresses.get(key, ()))
+    }
+
+
+def pick_route(nodes, gateways, options=None, *, countries=None, eligible_exits=None):
     options = options or {}
     locations = {
         item["identity_key"]: (item.get("location") or {}).get(
@@ -97,8 +109,20 @@ def pick_route(nodes, gateways, options=None, *, countries=None):
             and not selected_entries.issubset({item.host, item.gateway})
         }
         countries.update(entry=sorted(available_entries), exit=sorted(available_exits))
+    valid_exits = {
+        item.gateway
+        for item in selected_exits
+        if not selected_entries.issubset({item.host, item.gateway})
+    }
+    if eligible_exits is not None:
+        eligible_exits.update(valid_exits)
     if nodes is None and not options:
         return None
+    if previous := options.get("rotate_from"):
+        alternatives = alternative_exits(gateways, valid_exits, previous)
+        selected_exits = [
+            item for item in selected_exits if item.gateway in alternatives
+        ]
     secrets.SystemRandom().shuffle(selected_exits)
     for item in selected_exits:
         eligible = selected_entries - {item.host, item.gateway}

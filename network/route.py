@@ -12,7 +12,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from mixnet import DIRECTORY, GATEWAYS, directory, gateway_info, pick_route, tls_context
+from mixnet import (
+    DIRECTORY,
+    GATEWAYS,
+    alternative_exits,
+    directory,
+    gateway_info,
+    pick_route,
+    tls_context,
+)
 
 CLIENT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).with_name(
     "nym-browser-proxy.exe" if sys.platform == "win32" else "nym-browser-proxy"
@@ -132,10 +140,15 @@ async def establish(client, path, mode, options=None):
         except (OSError, ValueError):
             gateways = []
     countries = {}
+    eligible_exits = set()
     try:
-        selected = pick_route(nodes, gateways, options, countries=countries)
+        selected = pick_route(
+            nodes, gateways, options, countries=countries, eligible_exits=eligible_exits
+        )
     except IndexError as exc:
         report(countries=countries)
+        if options and options.get("rotate_from"):
+            raise RuntimeError("no_alternative") from exc
         raise RuntimeError("no_pair") from exc
     if selected:
         entry, provider, _ = selected
@@ -157,19 +170,31 @@ async def establish(client, path, mode, options=None):
         "entry": gateway_info(gateways, route["entry"]),
         "exit": gateway_info(gateways, route["exit"]),
         "countries": countries,
+        "canRotate": bool(alternative_exits(gateways, eligible_exits, route["exit"])),
     }
 
 
 async def run(mode, control, custom=False):
     report(account=True)
     options = json.loads(await control.readline()) if custom else {}
-    if not isinstance(options, dict) or (
+    if not isinstance(options, dict):
+        report(error="settings")
+        return
+    settings = options.copy()
+    previous = settings.pop("rotate_from", None)
+    if (
+        "rotate_from" in options
+        and (
+            not isinstance(previous, str)
+            or not re.fullmatch("[1-9A-HJ-NP-Za-km-z]{32,44}", previous)
+        )
+    ) or (
         mode == "fast"
         and any(
             key not in ("route.entry_country", "route.exit_country")
             or not isinstance(value, str)
             or not re.fullmatch("[A-Z]{2}", value)
-            for key, value in options.items()
+            for key, value in settings.items()
         )
     ):
         report(error="settings")
@@ -191,7 +216,7 @@ async def run(mode, control, custom=False):
         try:
             if mode == "mixnet":
                 client.stdin.write(
-                    json.dumps(options, allow_nan=False).encode() + b"\n"
+                    json.dumps(settings, allow_nan=False).encode() + b"\n"
                 )
             client.stdin.write(code)
             await client.stdin.drain()

@@ -80,6 +80,15 @@ stream or make every packet on the wire the same size.
 All tabs and windows share one route. Switching does not clear cookies,
 site data or logins. Use HTTPS: exit operators can read unencrypted traffic.
 
+### Change your exit
+
+Open the route panel and select **New exit** to reconnect all tabs through
+a different exit in the current mode. This keeps your country settings
+and skips gateways that advertise the same IP as your previous exit.
+It can change your public IP, but different exits may share an egress IP.
+The button is disabled if no alternative is known, including when an exit
+identity is pinned. Traffic stays blocked if the new connection fails.
+
 ### Choose a country
 
 After login, click **Entry** or **Exit** in the route panel. Search by
@@ -129,9 +138,13 @@ and completes a TLS request to `nym.com`. A failed switch or helper exit
 leaves browsing blocked. Direct proxy fallback, browser DNS, WebRTC and
 HTTP/3 are disabled.
 
+Mixnet sends destination names to the Network Requester. Fast sends DNS
+through the WireGuard tunnel to the SDK's resolver (currently Cloudflare).
 The helper contacts Nym's account, credential, directory and gateway services
-outside the browser proxy. This includes subscription rechecks. Nym and
-your network operator can observe connections to those services. The browser
+outside the browser proxy. This includes subscription rechecks and DNS for
+those services. Nym and your network operator can observe connections to
+those services. Extensions with proxy permissions can override browser
+routing, so install only extensions you trust. The browser
 does not protect external applications, downloaded files opened elsewhere
 or a compromised local account.
 

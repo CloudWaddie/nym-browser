@@ -94,6 +94,22 @@
   padding: 4px 18px;
   border-bottom: 1px solid var(--nym-line);
 }
+#nym-panel #nym-rotate:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: -8px;
+  font-size: .92em;
+  color: var(--nym-accent);
+}
+#nym-panel #nym-rotate:disabled { color: var(--nym-muted); }
+#nym-rotate::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  mask: url("chrome://global/skin/icons/reload.svg") center / contain no-repeat;
+  background: currentColor;
+}
 #nym-selection, .nym-city, .nym-role, #nym-hint {
   color: var(--nym-muted);
   font-size: .92em;
