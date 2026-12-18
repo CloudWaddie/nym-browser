@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import indent
@@ -287,6 +288,14 @@ def overlay(app, platform):
     )
     for asset in (UI / "art").iterdir():
         files[CONTENT + "nym/" + asset.name] = asset.read_bytes()
+    with tarfile.open(download("vpn")) as source:
+        for member in source:
+            if re.fullmatch(
+                r"[^/]+/nym-vpn-app/public/flags/[a-z]{2}\.svg", member.name
+            ):
+                files[CONTENT + "nym/flags/" + Path(member.name).name] = (
+                    source.extractfile(member).read()
+                )
     files[CONTENT + "mullvad-browser/aboutMullvadBrowser.html"] = (
         UI / "home.html"
     ).read_bytes()

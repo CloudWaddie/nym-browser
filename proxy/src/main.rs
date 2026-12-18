@@ -90,9 +90,14 @@ async fn run() -> Result<()> {
                 .await
                 .context("gateway")
         } else {
-            fast::serve(socket, sender, cancel.clone())
-                .await
-                .context("tunnel")
+            fast::serve(
+                socket,
+                sender,
+                cancel.clone(),
+                env::args().nth(2).as_deref() == Some("--select"),
+            )
+            .await
+            .context("tunnel")
         }
     };
     tokio::select! {

@@ -62,14 +62,31 @@ Logging out does not remove the device from your NymVPN account.
 | Mixnet (defaults) | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
 | Fast | Two WireGuard gateways. The `nym-smoldvpn` userspace stack handles TCP and DNS inside the tunnel. |
 
-Switch modes in the toolbar or at `about:preferences#nym`. The route icon
-to the left of the address bar shows the current gateways on every tab.
-By default, the mix nodes vary by packet.
+Switch modes in the toolbar or at `about:preferences#nym`. Open the route
+icon to the left of the address bar to see the connected gateways.
+By default, the three mix nodes vary by packet, so the panel groups them
+instead of showing a fixed list of locations.
 Randomized timing and padding do not make the connection a constant-rate
 stream or make every packet on the wire the same size.
 
 All tabs and windows share one route. Switching does not clear cookies,
 site data or logins. Use HTTPS: exit operators can read unencrypted traffic.
+
+### Choose a country
+
+After login, click **Entry** or **Exit** in the route panel. Search by
+country name or two-letter code, or choose **Automatic** to remove that
+country restriction. Changing a country reconnects all tabs. Mixnet and
+Fast remember separate choices.
+
+Right-click either gateway in a connected route to copy its identity key.
+
+<img src="docs/media/countries.png" alt="Entry country picker with the Netherlands selected, Automatic and a searchable list of eligible countries" width="440">
+
+The list uses NymVPN's gateway directory and filters out incompatible
+pairs. You can use the same country twice when two distinct gateways
+qualify. If a saved choice becomes unavailable, browsing stays blocked
+until you change it or a matching route becomes available.
 
 ## Advanced Mixnet settings
 
@@ -162,6 +179,6 @@ Redistributors must provide applicable source and notices and check trademark
 permissions.
 
 The [NymVPN desktop app](https://github.com/nymtech/nym-vpn-client/tree/ce8101156ae5960a2961c5f11c77b06b0a10c8ea/nym-vpn-app)
-provides the icons and palette. The [wordmark](https://github.com/nymtech/nym-vpn-client/blob/99609fe3ed312c551652be309fa6a5d39eb4e7dc/nym-vpn-app/src/assets/icons/nymvpn-text-logo.svg)
+provides the icons, country flags and palette. The [wordmark](https://github.com/nymtech/nym-vpn-client/blob/99609fe3ed312c551652be309fa6a5d39eb4e7dc/nym-vpn-app/src/assets/icons/nymvpn-text-logo.svg)
 belongs to Nym. Space Grotesk is distributed under the
 [SIL Open Font License](browser/art/OFL.txt).

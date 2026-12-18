@@ -419,6 +419,68 @@ test("saved options reconnect Mixnet through stdin and never reach Fast", async 
   await fast;
 });
 
+test("country changes block all windows, respect the directory and stay mode-specific", async () => {
+  const app = await browser();
+  const { controller, clients, states, addresses, prompts } = app;
+  const otherWindow = [];
+  controller.subscribe(state => otherWindow.push(state));
+  await connect(app, "fast");
+  const countries = { entry: ["CH", "GB"], exit: ["NL"] };
+  controller.disconnect();
+  controller.connect("fast", win);
+  await tick();
+  await login(clients[1]);
+  clients[1].send({ ready: "file:///tmp/nym-fast/socks", endpoints: { countries } });
+  await tick();
+  controller.chooseCountry("exit", "GB", win);
+  controller.chooseCountry("entry", "", win);
+  assert.equal(clients.length, 2);
+  controller.chooseCountry("entry", "GB", win);
+  assert.equal(clients[1].closed, true);
+  assert.equal(addresses.at(-1), "file:///dev/null");
+  assert.equal(otherWindow.at(-1).phase, "connecting");
+  await tick();
+  clients[2].send({ account: true });
+  await tick();
+  assert.deepEqual([...clients[2].args.slice(-2)], ["--settings", "fast"]);
+  assert.equal(clients[2].received.split("\n")[0], '{"route.entry_country":"GB"}');
+  assert.equal(prompts.length, 1);
+  clients[2].send({ authenticated: true });
+  await tick();
+  clients[2].send({ countries: { entry: [], exit: [] } });
+  await tick();
+  clients[2].send({ error: "no_pair" });
+  await tick();
+  assert.equal(states.at(-1).phase, "offline");
+  assert.equal(addresses.at(-1), "file:///dev/null");
+  controller.chooseCountry("entry", "", win);
+  await tick();
+  await login(clients[3]);
+  assert.equal(clients[3].args.includes("--settings"), false);
+  await connect(app, "mixnet");
+  assert.equal(states.at(-1).countries, undefined);
+  assert.deepEqual(Object.keys(controller.options), []);
+  controller.logout();
+  assert.equal(otherWindow.at(-1).countries, undefined);
+});
+
+test("the Mixnet picker preserves advanced identity and traffic constraints", async () => {
+  const { controller, clients } = await browser();
+  controller.saveOptions({ "route.exit_id": "pin", "traffic.disable_mix_hops": true }, win);
+  controller.connect("mixnet", win);
+  await tick();
+  for (const message of [{ account: true }, { authenticated: true },
+    { ready: "file:///tmp/nym-mixnet/socks", endpoints: { countries: { entry: ["GB"], exit: ["NL"] } } }]) {
+    clients[0].send(message);
+    await tick();
+  }
+  controller.chooseCountry("exit", "NL", win);
+  assert.deepEqual({ ...controller.options }, {
+    "route.exit_id": "pin", "traffic.disable_mix_hops": true, "route.exit_country": "NL",
+  });
+  controller.logout();
+});
+
 test("a switch blocks traffic first and ignores late replies from the old route", async () => {
   const { controller, clients, addresses, states, prompts } = await browser();
   const mix = controller.connect("mixnet", win);

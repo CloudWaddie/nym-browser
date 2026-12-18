@@ -1,28 +1,50 @@
-<panel id="nym-panel" class="panel-no-padding" type="arrow" orient="vertical"
+<panel id="nym-panel" class="cui-widget-panel panel-no-padding" type="arrow" orient="vertical"
        role="dialog" aria-label="Nym route">
-  <vbox class="panel-subview-body">
-    <html:div id="nym-route-info">
-      <html:div id="nym-heading" role="status">
-        <html:strong id="nym-status"/>
-        <html:span id="nym-scope">All tabs</html:span>
-      </html:div>
-      <html:dl id="nym-path" hidden="hidden">
-        <html:dt>Entry</html:dt><html:dd id="nym-entry"/>
-        <html:dt id="nym-layers">3 mix nodes</html:dt><html:dd id="nym-selection"/>
-        <html:dt>Exit</html:dt><html:dd id="nym-exit"/>
-        <html:dt id="nym-site">Site</html:dt><html:dd id="nym-destination"/>
-      </html:dl>
-      <html:div id="nym-notice"/>
-      <html:div id="nym-error" role="alert"/>
-      <html:details id="nym-details" hidden="hidden">
-        <html:summary>Gateway keys</html:summary>
-        Entry<html:code id="nym-entry-key"/>
-        Exit<html:code id="nym-exit-key"/>
-      </html:details>
+  <html:div id="nym-route-info" role="document" tabindex="0">
+    <html:div id="nym-heading" role="status">
+      <html:strong id="nym-status"/>
+      <html:span id="nym-scope"/>
     </html:div>
-    <toolbarseparator/>
-    <toolbarbutton class="subviewbutton" id="nym-fallback" label="Use Mixnet" hidden="true"/>
-    <toolbarbutton class="subviewbutton" id="nym-disconnect" label="Disconnect" hidden="true"/>
-    <toolbarbutton class="subviewbutton" id="nym-settings" label="Nym Settings"/>
-  </vbox>
+    <html:ol id="nym-path" hidden="hidden">
+      <html:li id="nym-start">This browser</html:li>
+      <html:li>
+        <html:button id="nym-entry">
+          <html:img alt="" id="nym-entry-flag"/>
+          <html:span id="nym-entry-country"/>
+          <html:span class="nym-city" id="nym-entry-city"/>
+          <html:span class="nym-role">Entry</html:span>
+        </html:button>
+      </html:li>
+      <html:li id="nym-layers">3 mix nodes<html:span id="nym-selection"/></html:li>
+      <html:li id="nym-last-hop">
+        <html:button id="nym-exit">
+          <html:img alt="" id="nym-exit-flag"/>
+          <html:span id="nym-exit-country"/>
+          <html:span class="nym-city" id="nym-exit-city"/>
+          <html:span class="nym-role">Exit</html:span>
+        </html:button>
+      </html:li>
+      <html:li id="nym-site"><html:bdi id="nym-destination"/></html:li>
+    </html:ol>
+    <html:div id="nym-notice"/>
+    <html:div id="nym-error" role="alert"/>
+    <html:div id="nym-actions">
+      <html:button id="nym-settings">Nym Settings</html:button>
+      <html:button id="nym-fallback" hidden="hidden">Use Mixnet</html:button>
+      <html:button id="nym-disconnect" hidden="hidden"/>
+    </html:div>
+  </html:div>
+  <html:div id="nym-picker" hidden="hidden">
+    <html:div id="nym-picker-heading">
+      <html:button id="nym-back" aria-label="Back to route"/>
+      <html:strong id="nym-picker-title"/>
+    </html:div>
+    <html:input id="nym-search" type="search" placeholder="Search countries"
+                aria-label="Search countries" autocomplete="off" spellcheck="false"/>
+    <html:div id="nym-countries" role="group" aria-labelledby="nym-picker-title"/>
+    <html:div id="nym-hint"/>
+  </html:div>
 </panel>
+<menupopup id="nym-key-menu">
+  <menuitem id="nym-copy-key"/>
+</menupopup>

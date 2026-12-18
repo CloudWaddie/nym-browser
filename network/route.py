@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -118,39 +119,59 @@ async def establish(client, path, mode, options=None):
     if (await message(client)).get("authenticated") is not True:
         raise RuntimeError("invalid")
     report(authenticated=True)
+    nodes = None
     if mode == "mixnet":
         gateways, nodes = await asyncio.gather(
             asyncio.to_thread(directory, GATEWAYS),
             asyncio.to_thread(directory, DIRECTORY),
         )
-        try:
-            entry, provider, _ = pick_route(
-                [row["description"] for row in nodes["data"]], gateways, options
-            )
-        except IndexError as exc:
-            raise RuntimeError("no_pair") from exc
-        client.stdin.write(f"{entry} {provider}\n".encode())
-        await client.stdin.drain()
+        nodes = [row["description"] for row in nodes["data"]]
     else:
         try:
             gateways = await asyncio.to_thread(directory, GATEWAYS)
         except (OSError, ValueError):
             gateways = []
+    countries = {}
+    try:
+        selected = pick_route(nodes, gateways, options, countries=countries)
+    except IndexError as exc:
+        report(countries=countries)
+        raise RuntimeError("no_pair") from exc
+    if selected:
+        entry, provider, _ = selected
+        client.stdin.write(f"{entry} {provider}\n".encode())
+        await client.stdin.drain()
     route = await message(client)
     if not route["entry"] or not route["exit"] or route["entry"] == route["exit"]:
         raise ConnectionError
+    if selected and (
+        route["entry"] != entry or route["exit"] != provider.split("@")[-1]
+    ):
+        raise RuntimeError("no_pair")
     async with asyncio.timeout(90 if mode == "mixnet" else 45):
         while not await probe(path, client.pid):
             if client.returncode is not None:
                 raise ConnectionError
             await asyncio.sleep(0.05)
-    return {role: gateway_info(gateways, route[role]) for role in ("entry", "exit")}
+    return {
+        "entry": gateway_info(gateways, route["entry"]),
+        "exit": gateway_info(gateways, route["exit"]),
+        "countries": countries,
+    }
 
 
 async def run(mode, control, custom=False):
     report(account=True)
     options = json.loads(await control.readline()) if custom else {}
-    if not isinstance(options, dict):
+    if not isinstance(options, dict) or (
+        mode == "fast"
+        and any(
+            key not in ("route.entry_country", "route.exit_country")
+            or not isinstance(value, str)
+            or not re.fullmatch("[A-Z]{2}", value)
+            for key, value in options.items()
+        )
+    ):
         report(error="settings")
         return
     code = await control.readline()
@@ -160,6 +181,7 @@ async def run(mode, control, custom=False):
         client = await asyncio.create_subprocess_exec(
             CLIENT,
             mode,
+            *(["--select"] if mode == "fast" and options else []),
             env=client_environment(path),
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             stdin=asyncio.subprocess.PIPE,
@@ -239,6 +261,9 @@ async def main(mode, custom):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1:] not in (["mixnet"], ["fast"], ["--settings", "mixnet"]):
+    if sys.argv[1:-1] not in ([], ["--settings"]) or sys.argv[-1] not in (
+        "mixnet",
+        "fast",
+    ):
         sys.exit(2)
     asyncio.run(main(sys.argv[-1], len(sys.argv) == 3))

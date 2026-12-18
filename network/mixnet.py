@@ -2,13 +2,67 @@ import json
 import secrets
 import ssl
 import sys
+from typing import NamedTuple
 from urllib.request import urlopen
 
 DIRECTORY = "https://validator.nymtech.net/api/v1/nym-nodes/described"
 GATEWAYS = "https://nymvpn.com/api/public/v1/directory/gateways"
 
 
-def pick_route(nodes, gateways, options=None):
+class Exit(NamedTuple):
+    host: str
+    gateway: str
+    address: str
+    location: str | None
+
+
+def candidates(nodes, gateways):
+    probes = {
+        item["identity_key"]: (item.get("last_probe") or {}).get("outcome", {})
+        for item in gateways
+    }
+    if nodes is None:
+        keys = {
+            item["identity_key"]
+            for item in gateways
+            if (item.get("lewes_protocol_details") or {})
+            .get("content", {})
+            .get("enabled")
+            and (probes[item["identity_key"]].get("wg") or {}).get("can_handshake")
+        }
+        return keys, [Exit(key, key, key, None) for key in keys]
+
+    entries, exits = set(), []
+    for node in nodes:
+        key = node["host_information"]["keys"]["ed25519"]
+        probe = probes.get(key, {})
+        if (
+            node["declared_role"]["entry"]
+            and (node.get("mixnet_websockets") or {}).get("wss_port")
+            and node["host_information"].get("hostname")
+            and (probe.get("as_entry") or {}).get("can_route")
+        ):
+            entries.add(key)
+        result = probe.get("socks5") or {}
+        if (
+            node["declared_role"]["exit_nr"]
+            and (node.get("network_requester") or {}).get("uses_exit_policy")
+            and result.get("can_proxy_https")
+            and result.get("score") in ("medium", "high")
+        ):
+            address = node["network_requester"]["address"]
+            exits.append(
+                Exit(
+                    key,
+                    address.split("@")[-1],
+                    address,
+                    node["auxiliary_details"].get("location"),
+                )
+            )
+    return entries, exits
+
+
+def pick_route(nodes, gateways, options=None, *, countries=None):
     options = options or {}
     locations = {
         item["identity_key"]: (item.get("location") or {}).get(
@@ -16,61 +70,40 @@ def pick_route(nodes, gateways, options=None):
         )
         for item in gateways
     }
-
-    def matches(role, key):
-        identity = options.get(f"route.{role}_id")
-        country = options.get(f"route.{role}_country")
-        return (not identity or identity == key) and (
-            not country or country == locations.get(key)
-        )
-
-    probes = {
-        item["identity_key"]: (item.get("last_probe") or {}).get("outcome", {})
-        for item in gateways
-    }
-
-    def usable_exit(node):
-        key = node["host_information"]["keys"]["ed25519"]
-        result = probes.get(key, {}).get("socks5") or {}
-        return result.get("can_proxy_https") and result.get("score") in (
-            "medium",
-            "high",
-        )
-
-    exits = [
-        node
-        for node in nodes
-        if node["declared_role"]["exit_nr"]
-        and (node.get("network_requester") or {}).get("uses_exit_policy")
-        and usable_exit(node)
-        and matches("exit", node["network_requester"]["address"].split("@")[-1])
-    ]
-    entries = [
-        node["host_information"]["keys"]["ed25519"]
-        for node in nodes
-        if node["declared_role"]["entry"]
-        and (node.get("mixnet_websockets") or {}).get("wss_port")
-        and node["host_information"].get("hostname")
-        and (
-            probes.get(node["host_information"]["keys"]["ed25519"], {}).get("as_entry")
-            or {}
-        ).get("can_route")
-        and matches("entry", node["host_information"]["keys"]["ed25519"])
-    ]
-    secrets.SystemRandom().shuffle(exits)
-    for exit_node in exits:
-        provider = exit_node["network_requester"]["address"]
-        excluded = {
-            exit_node["host_information"]["keys"]["ed25519"],
-            provider.split("@")[-1],
+    entries, exits = candidates(nodes, gateways)
+    if entry_id := options.get("route.entry_id"):
+        entries &= {entry_id}
+    if exit_id := options.get("route.exit_id"):
+        exits = [item for item in exits if item.gateway == exit_id]
+    selected_entries = entries
+    selected_exits = exits
+    if country := options.get("route.entry_country"):
+        selected_entries = {k for k in entries if locations.get(k) == country}
+    if country := options.get("route.exit_country"):
+        selected_exits = [
+            item for item in exits if locations.get(item.gateway) == country
+        ]
+    if countries is not None:
+        available_entries = {
+            locations[k]
+            for k in entries
+            if locations.get(k)
+            and any(k not in (item.host, item.gateway) for item in selected_exits)
         }
-        eligible = [key for key in entries if key not in excluded]
+        available_exits = {
+            locations[item.gateway]
+            for item in exits
+            if locations.get(item.gateway)
+            and not selected_entries.issubset({item.host, item.gateway})
+        }
+        countries.update(entry=sorted(available_entries), exit=sorted(available_exits))
+    if nodes is None and not options:
+        return None
+    secrets.SystemRandom().shuffle(selected_exits)
+    for item in selected_exits:
+        eligible = selected_entries - {item.host, item.gateway}
         if eligible:
-            return (
-                secrets.choice(eligible),
-                provider,
-                exit_node["auxiliary_details"].get("location"),
-            )
+            return secrets.choice(tuple(eligible)), item.address, item.location
     raise IndexError("No eligible pair of gateways")
 
 
