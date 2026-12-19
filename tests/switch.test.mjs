@@ -6,12 +6,27 @@ import vm from "node:vm";
 const source = await readFile(new URL("../browser/Nym.sys.mjs", import.meta.url), "utf8");
 const win = { document: { hasFocus: () => true }, gBrowser: { selectedBrowser: { browsingContext: {} } } };
 
-async function browser({ signed = false, os = "Linux" } = {}) {
+async function browser({ signed = false, os = "Linux", profile = {} } = {}) {
   const clients = [];
   const addresses = [];
   const prompts = [];
   const updates = [];
   const timers = new Map();
+  const observers = {};
+  const alerts = [];
+  const vaultCalls = [];
+  const login = {
+    path: "/profile/nym-login.age",
+    append(name) { assert.equal(name, "nym-login.age"); },
+    exists: () => profile.login !== undefined,
+    isFile: () => true,
+    isSymlink: () => false,
+    get fileSize() { return profile.login.length; },
+    remove() {
+      if (profile.readOnly) throw new Error();
+      delete profile.login;
+    },
+  };
   const root = {
     path: "/bundle",
     clone: () => ({
@@ -34,22 +49,55 @@ async function browser({ signed = false, os = "Linux" } = {}) {
   };
   const context = vm.createContext({
     Ci: {},
+    Cc: {
+      "@mozilla.org/network/safe-file-output-stream;1": {
+        createInstance: () => ({
+          init(file, flags, mode) {
+            assert.equal(file, login);
+            assert.equal(mode, 0o600);
+            if (profile.readOnly) throw new Error();
+          },
+          write(text) { this.text = text; return text.length; },
+          QueryInterface() { return this; },
+          finish() { profile.login = this.text; },
+        }),
+      },
+    },
+    IOUtils: { readUTF8: async () => profile.login },
     Services: {
       appinfo: { OS: os },
       prefs,
-      prompt: { promptPassword(_win, _title, _text, phrase) {
+      prompt: { confirm: () => true, alert: (...args) => alerts.push(args), promptPassword(_win, _title, _text, phrase) {
         prompts.push(true);
         phrase.value = Array(24).fill("fixture").join(" ");
         return true;
       } },
-      dirsvc: { get: () => ({ parent: { path: "/bundle/Browser", parent: root } }) },
-      obs: { addObserver() {}, notifyObservers() {} },
+      dirsvc: { get: key => key === "ProfD" ? login : ({ parent: { path: "/bundle/Browser", parent: root } }) },
+      obs: { addObserver(callback, key) { observers[key] = callback; }, notifyObservers() {} },
     },
   });
   const module = new vm.SourceTextModule(source, { context });
   const subprocess = new vm.SyntheticModule(["Subprocess"], function () {
     this.setExport("Subprocess", {
       call({ command, arguments: args }) {
+        if (["seal-login", "unlock-login"].includes(args[0])) {
+          const call = { command, args };
+          vaultCalls.push(call);
+          let chunks;
+          return {
+            stdin: {
+              write(data) { call.data = data; },
+              close() {
+                const expected = args[0] === "seal-login" ? dummyCode : ciphertext;
+                call.ok = call.data === dummyPassword + "\n" + expected;
+                chunks = call.ok ? (args[0] === "seal-login" ? ciphertext : dummyCode).match(/.{1,16}/gs) : [];
+              },
+            },
+            stdout: { readString: async () => { await profile.gate; return chunks.shift() || ""; } },
+            wait: async () => ({ exitCode: call.ok ? 0 : 1 }),
+            kill: async () => {},
+          };
+        }
         if (args[1] === "/bundle/update.py") {
           const update = {
             command, args,
@@ -99,7 +147,8 @@ async function browser({ signed = false, os = "Linux" } = {}) {
   const states = [];
   const controller = module.namespace.Nym;
   controller.subscribe(state => states.push(state));
-  return { controller, clients, addresses, states, prompts, updates, timers, context };
+  return { controller, clients, addresses, states, prompts, updates, timers, context,
+    profile, vaultCalls, alerts, settings, quit: observers["quit-application-granted"] };
 }
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -375,10 +424,157 @@ function loginWindow() {
   const window = {
     document: win.document,
     gBrowser: { selectedBrowser: { browsingContext: { currentWindowGlobal: global } } },
-    NymLogin: { request: () => ({ promise, cancel }) },
+    NymLogin: { request(options) { this.options = options; return { promise, cancel }; } },
   };
   return { window, resolve };
 }
+
+const dummyCode = Array(24).fill("fixture").join(" ");
+const dummyPassword = "local dummy password";
+const ciphertext = "-----BEGIN AGE ENCRYPTED FILE-----\nmock encrypted data";
+
+async function requestLogin(app) {
+  const { window, resolve } = loginWindow();
+  const pending = app.controller.connect("fast", window);
+  await tick();
+  const client = app.clients.at(-1);
+  client.send({ account: true });
+  await tick();
+  return { client, resolve, pending, ...window.NymLogin.options };
+}
+
+test("only opt-in authenticated logins persist, never unfinished or rejected attempts", async () => {
+  for (const outcome of ["session", "invalid", "subscription", "devices", "unavailable", "cancel", "quit"]) {
+    const app = await browser();
+    const { client, resolve, pending } = await requestLogin(app);
+    resolve({ code: dummyCode, password: outcome === "session" ? null : dummyPassword });
+    await tick();
+    assert.equal(client.received, dummyCode + "\n");
+    if (outcome === "cancel") app.controller.disconnect();
+    if (outcome === "quit") app.quit();
+    client.send(["session", "cancel", "quit"].includes(outcome) ? { authenticated: true } : { error: outcome });
+    await tick();
+    if (outcome === "session") {
+      assert.equal(app.states.at(-1).authenticated, true);
+      app.quit();
+      client.send({ error: "unavailable" });
+    }
+    await pending;
+    assert.equal(app.vaultCalls.length, 0);
+    assert.equal(app.profile.login, undefined);
+    assert.equal(app.states.at(-1).authenticated, false);
+  }
+});
+
+test("disconnect retains login, relaunch is locked and offline, logout deletes the vault", async () => {
+  const app = await browser();
+  const first = await requestLogin(app);
+  first.resolve({ code: dummyCode, password: dummyPassword });
+  await tick();
+  assert.equal(app.vaultCalls.length, 0);
+  first.client.send({ authenticated: true });
+  await tick();
+  assert.equal(app.profile.login, ciphertext);
+  assert.equal(app.states.at(-1).remembered, true);
+  app.controller.disconnect();
+  assert.equal(app.states.at(-1).authenticated, true);
+  app.quit();
+  assert.equal(app.states.at(-1).authenticated, false);
+  const next = await browser({ profile: app.profile });
+  assert.equal(next.states.at(-1).phase, "offline");
+  assert.equal(next.states.at(-1).authenticated, false);
+  assert.equal(next.states.at(-1).remembered, true);
+  assert.equal(next.clients.length + next.vaultCalls.length, 0);
+  const locked = await requestLogin(next);
+  await assert.rejects(locked.unlock("wrong"));
+  assert.equal(locked.client.received, undefined);
+  assert.equal(next.profile.login, ciphertext);
+  locked.resolve(await locked.unlock(dummyPassword));
+  await loginAfterUnlock(locked.client);
+  assert.equal(next.states.at(-1).authenticated, true);
+  next.controller.logout();
+  assert.equal(next.profile.login, undefined);
+  assert.equal(next.states.at(-1).remembered, false);
+  for (const run of [app, next]) {
+    const publicData = JSON.stringify([run.states, [...run.settings], run.vaultCalls.map(call => call.args)]);
+    assert.ok(!publicData.includes("fixture") && !publicData.includes(dummyPassword));
+  }
+});
+
+async function loginAfterUnlock(client) {
+  await tick();
+  assert.equal(client.received, dummyCode + "\n");
+  client.send({ authenticated: true });
+  await tick();
+}
+
+test("forget permits fresh session-only entry and deletion failures never claim success", async () => {
+  const app = await browser({ profile: { login: ciphertext, readOnly: true } });
+  const locked = await requestLogin(app);
+  assert.equal(locked.forget(), false);
+  assert.equal(app.alerts.length, 1);
+  app.controller.logout();
+  assert.match(app.states.at(-1).error, /couldn’t remove/);
+  assert.equal(app.states.at(-1).remembered, true);
+  app.profile.readOnly = false;
+  const next = await requestLogin(app);
+  next.forget();
+  assert.equal(app.profile.login, undefined);
+  next.resolve({ code: dummyCode, password: null });
+  await loginAfterUnlock(next.client);
+  assert.equal(app.states.at(-1).authenticated, true);
+  assert.equal(app.states.at(-1).remembered, false);
+});
+
+test("forgetting a saved login in Settings leaves the active route alone", async () => {
+  const app = await browser({ profile: { login: ciphertext } });
+  const locked = await requestLogin(app);
+  locked.resolve(await locked.unlock(dummyPassword));
+  await loginAfterUnlock(locked.client);
+  locked.client.send({ ready: "file:///tmp/nym-current/socks", endpoints: { exit: "current" } });
+  await tick();
+  app.context.Services.prompt.confirm = () => false;
+  assert.equal(app.controller.forgetLogin(win), false);
+  assert.equal(app.profile.login, ciphertext);
+  app.context.Services.prompt.confirm = () => true;
+  assert.equal(app.controller.forgetLogin(win), true);
+  assert.equal(app.profile.login, undefined);
+  const state = app.states.at(-1);
+  assert.equal(state.phase, "connected");
+  assert.equal(state.endpoints.exit, "current");
+  assert.equal(state.authenticated, true);
+  assert.equal(state.remembered, false);
+  assert.equal(app.addresses.at(-1), "file:///tmp/nym-current/socks");
+});
+
+test("logout or cancellation racing encryption cannot restore the saved login", async () => {
+  for (const stop of ["logout", "disconnect", "quit"]) {
+    const { promise, resolve } = Promise.withResolvers();
+    const app = await browser({ profile: { gate: promise } });
+    const entry = await requestLogin(app);
+    entry.resolve({ code: dummyCode, password: dummyPassword });
+    await tick();
+    entry.client.send({ authenticated: true });
+    await tick();
+    assert.equal(app.vaultCalls.length, 1);
+    if (stop === "quit") app.quit();
+    else app.controller[stop]();
+    resolve();
+    await entry.pending;
+    assert.equal(app.profile.login, undefined);
+    assert.equal(app.states.at(-1).authenticated, false);
+  }
+});
+
+test("failed writes warn and leave a usable memory-only session", async () => {
+  const app = await browser({ profile: { readOnly: true } });
+  const entry = await requestLogin(app);
+  entry.resolve({ code: dummyCode, password: dummyPassword });
+  await loginAfterUnlock(entry.client);
+  assert.equal(app.alerts.length, 1);
+  assert.equal(app.states.at(-1).authenticated, true);
+  assert.equal(app.profile.login, undefined);
+});
 
 test("the browser login view sends the normalized code only to the waiting helper", async () => {
   const { controller, clients, states, prompts, addresses } = await browser();

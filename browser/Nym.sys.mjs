@@ -52,13 +52,86 @@ function helper(name) {
 const updater = updaterPath();
 const initialUpdate = { status: updater ? "idle" : "unsupported" };
 
+function loginFile() {
+  const file = Services.dirsvc.get("ProfD", Ci.nsIFile);
+  file.append("nym-login.age");
+  return file;
+}
+
+function hasSavedLogin() {
+  try {
+    return loginFile().exists();
+  } catch {
+    return false;
+  }
+}
+
+async function vault(session, action, password, data) {
+  if (/[\r\n]/.test(password)) throw new Error("Invalid password");
+  const proc = await Subprocess.call({
+    command: helper("nym-browser-proxy"),
+    arguments: [action],
+  });
+  session.vault = proc;
+  try {
+    if (session.closed) throw new Error("Login cancelled");
+    await proc.stdin.write(password + "\n" + data);
+    await proc.stdin.close();
+    let output = "";
+    for (;;) {
+      const chunk = await proc.stdout.readString();
+      if (!chunk) break;
+      output += chunk;
+    }
+    if ((await proc.wait()).exitCode !== 0) throw new Error("Login unavailable");
+    return output;
+  } catch (error) {
+    await proc.kill().catch(() => {});
+    throw error;
+  } finally {
+    delete session.vault;
+  }
+}
+
+async function unlockLogin(session, password) {
+  const file = loginFile();
+  if (!file.isFile() || file.isSymlink() || file.fileSize > 4096) {
+    throw new Error("Invalid saved login");
+  }
+  const code = await vault(session, "unlock-login", password, await IOUtils.readUTF8(file.path));
+  if (!/^[a-z]+(?: [a-z]+){23}$/.test(code)) throw new Error("Invalid saved login");
+  return code;
+}
+
+function saveLogin(ciphertext) {
+  const file = loginFile();
+  if (file.exists() || !ciphertext.startsWith("-----BEGIN AGE ENCRYPTED FILE-----")) {
+    throw new Error("Cannot save login");
+  }
+  const stream = Cc["@mozilla.org/network/safe-file-output-stream;1"]
+    .createInstance(Ci.nsIFileOutputStream);
+  stream.init(file, -1, 0o600, 0);
+  try {
+    if (stream.write(ciphertext, ciphertext.length) !== ciphertext.length) {
+      throw new Error("Incomplete saved login");
+    }
+    stream.QueryInterface(Ci.nsISafeOutputStream).finish();
+  } catch (error) {
+    stream.close();
+    throw error;
+  }
+}
+
 class NymConnection {
   #listeners = new Set();
   #session = null;
   #code = "";
   #countries;
   #pendingUpdate;
-  #state = { phase: "offline", mode: "mixnet", authenticated: false, update: initialUpdate };
+  #state = {
+    phase: "offline", mode: "mixnet", authenticated: false,
+    remembered: hasSavedLogin(), update: initialUpdate,
+  };
 
   subscribe(listener) {
     this.#listeners.add(listener);
@@ -69,6 +142,7 @@ class NymConnection {
   #publish(phase, extra = {}) {
     this.#state = {
       mode: this.#state.mode, phase, authenticated: !!this.#code,
+      remembered: this.#state.remembered,
       mixnet: this.#session?.mixnet,
       countries: this.#countries,
       update: this.#state.update.status === "staged" ? this.#state.update : initialUpdate,
@@ -112,16 +186,51 @@ class NymConnection {
     session?.login?.cancel();
     if (session?.proc && !session.closed) {
       session.closed = true;
+      delete session.password;
+      delete session.code;
+      session.vault?.kill().catch(() => {});
       clearTimeout(session.updateTimer);
       session.updater?.kill().catch(() => {});
       session.proc.stdin.close()?.catch(() => {});
     }
   }
 
-  logout() {
+  endSession() {
     this.#code = "";
     this.#countries = undefined;
     this.disconnect();
+  }
+
+  #forget() {
+    const file = loginFile();
+    if (file.exists()) file.remove(false);
+    const state = this.#state.errorKind === "forget" ? {} : this.#state;
+    this.#publish(this.#state.phase, { ...state, remembered: false });
+  }
+
+  forgetLogin(win) {
+    if (!this.#state.remembered || !Services.prompt.confirm(win, "Forget saved login?",
+      "This deletes the encrypted code from this device. You’ll need your 24 words to log in again.")) return false;
+    try {
+      this.#forget();
+      return true;
+    } catch {
+      Services.prompt.alert(win, "Couldn’t delete the saved login",
+        "Check your profile permissions and try again.");
+      return false;
+    }
+  }
+
+  logout() {
+    this.endSession();
+    try {
+      this.#forget();
+    } catch {
+      this.#publish("offline", {
+        errorKind: "forget",
+        error: "Logged out, but couldn’t remove the saved login. Try forgetting it again.",
+      });
+    }
   }
 
   get options() {
@@ -326,8 +435,13 @@ class NymConnection {
             }
             let phrase;
             if (win.NymLogin) {
-              session.login = win.NymLogin.request();
-              phrase = await session.login.promise;
+              session.login = win.NymLogin.request({
+                unlock: this.#state.remembered ? password => unlockLogin(session, password) : null,
+                forget: () => session === this.#session && this.forgetLogin(win),
+              });
+              const entry = await session.login.promise;
+              phrase = entry?.code ?? entry;
+              session.password = entry?.password;
               delete session.login;
             } else {
               const result = { value: "" };
@@ -357,10 +471,26 @@ class NymConnection {
             win.NymLogin?.follow?.(this, mode);
             await proc.stdin.write(profile + code + "\n");
           } else if (message.authenticated && (session.code || this.#code)) {
+            let remembered = this.#state.remembered;
+            if (session.password) {
+              try {
+                const sealed = vault(session, "seal-login", session.password, session.code);
+                delete session.password;
+                const ciphertext = await sealed;
+                if (session !== this.#session) return;
+                saveLogin(ciphertext);
+                remembered = true;
+              } catch {
+                if (session !== this.#session) return;
+                Services.prompt.alert(win.closed ? null : win, "Couldn’t save login",
+                  "You’re signed in for this session only. You’ll need your access code next time.");
+                if (session !== this.#session) return;
+              }
+            }
             this.#code = session.code || this.#code;
             delete session.code;
             session.authenticated = true;
-            this.#publish("connecting", { mode });
+            this.#publish("connecting", { mode, remembered });
           } else if (session.authenticated && message.countries) {
             this.#countries = message.countries;
           } else if (session.authenticated && privateRoute.test(message.ready)) {
@@ -395,4 +525,4 @@ class NymConnection {
 }
 
 export const Nym = new NymConnection();
-Services.obs.addObserver(() => Nym.logout(), "quit-application-granted");
+Services.obs.addObserver(() => Nym.endSession(), "quit-application-granted");
