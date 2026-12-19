@@ -7,6 +7,7 @@ export class Motion {
   #win;
   #origin;
   #cancel;
+  #switch;
   #preview;
   #reduced;
 
@@ -53,6 +54,7 @@ export class Motion {
   }
 
   stop() {
+    this.#switch?.();
     this.#cancel?.();
     this.#cancel = null;
   }
@@ -60,6 +62,7 @@ export class Motion {
   update(state, previous) {
     const { phase, mode, authenticated } = state;
     if (phase === "connected") {
+      this.#switch?.();
       if (!connectedThisLaunch) {
         connectedThisLaunch = true;
         if (!Services.prefs.getBoolPref(connectedPref, false)) {
@@ -71,14 +74,43 @@ export class Motion {
     if (phase === previous?.phase && mode === previous.mode) return;
     this.#preview?.();
     this.stop();
-    if (phase === "connecting" && authenticated && this.enabled && this.#visible()) {
+    if (phase === "connecting" && previous && authenticated && this.enabled && this.#visible()) {
+      if (mode !== previous.mode) {
+        this.#switchMode(mode);
+        return;
+      }
       const icon = this.#win.document.getElementById("nym-route");
       const ripple = icon.animate([
         { boxShadow: "0 0 0 0 #67efad82" },
         { boxShadow: "0 0 0 10px #67efad00" },
-      ], { duration: previous?.mode !== mode ? 530 : 390, easing: "ease-out" });
+      ], { duration: 390, easing: "ease-out" });
       this.#cancel = () => ripple.cancel();
     }
+  }
+
+  #switchMode(mode) {
+    const win = this.#win;
+    const viewport = win.document.getElementById("tabbrowser-tabbox");
+    const arc = win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    arc.id = "nym-mode-warp";
+    arc.setAttribute("aria-hidden", "true");
+    const events = new win.AbortController();
+    const stop = () => {
+      if (this.#switch === stop) this.#switch = null;
+      events.abort();
+      arc.remove();
+    };
+    this.#switch = stop;
+    for (const type of ["pointerdown", "keydown", "wheel", "resize"]) {
+      win.addEventListener(type, stop, { capture: true, signal: events.signal });
+    }
+    viewport.append(arc);
+    const warp = arc.animate([
+      { opacity: 0, transform: "translateY(38%) scaleY(1.4)" },
+      { opacity: .94, transform: "translateY(0) scaleY(1)", offset: .45 },
+      { opacity: 0, transform: "translateY(-4%) scaleY(.2)" },
+    ], { duration: 720, easing: "ease-in-out", direction: mode === "fast" ? "normal" : "reverse" });
+    warp.onfinish = stop;
   }
 
   replay() {

@@ -47,14 +47,19 @@ async function launch(profile = new Map()) {
   await module.link(() => {});
   await module.evaluate();
   return function open({ hardware = true, reduced = false, hidden = false } = {}) {
-    const workers = [], ripples = [];
+    const workers = [], ripples = [], arcs = [];
     const media = Object.assign(new EventTarget(), { matches: reduced });
     const win = Object.assign(new EventTarget(), {
-      Event, matchMedia: () => media,
+      Event, AbortController, matchMedia: () => media,
       windowUtils: { layerManagerType: hardware ? "WebRender" : "WebRender (Software)" },
       document: Object.assign(new EventTarget(), {
         hidden, hasFocus: () => true, documentElement: { toggleAttribute() {} },
-        getElementById: () => ({ animate: (_, opts) => { ripples.push(opts); return { cancel() {} }; } }),
+        getElementById: id => id === "tabbrowser-tabbox" ? { append: arc => arcs.push(arc) } :
+          { animate: (_, opts) => { ripples.push(opts); return { cancel() {} }; } },
+        createElementNS: () => ({
+          setAttribute() {}, remove() { this.removed = true; },
+          animate(_, options) { return this.animation = options; },
+        }),
         querySelector: () => null,
       }),
       gBrowser: { currentURI: { spec: "about:mullvad-browser" } },
@@ -67,7 +72,7 @@ async function launch(profile = new Map()) {
       },
     });
     const motion = new module.namespace.Motion(win);
-    return { motion, win, workers, ripples, prefs, media };
+    return { motion, win, workers, ripples, arcs, prefs, media };
   };
 }
 
@@ -94,7 +99,7 @@ test("only ready consumes first use; another window shares the launch but replay
   const sibling = open();
   sibling.motion.play(view());
   assert.equal(sibling.workers.length, 0);
-  sibling.motion.update({ phase: "connecting", authenticated: true, mode: "fast" }, { mode: "mixnet" });
+  sibling.motion.update({ phase: "connecting", authenticated: true, mode: "mixnet" }, { mode: "mixnet" });
   assert.equal(sibling.ripples.length, 1);
   const again = (await launch(profile))();
   again.motion.replay();
@@ -106,6 +111,36 @@ test("only ready consumes first use; another window shares the launch but replay
   assert.equal(again.workers[1].data.short, true);
   finish();
   assert.ok(quick.signal.aborted && again.workers[1].stopped);
+});
+
+test("only deliberate mode changes warp the page; stop on input, ready, failure or motion opt-out", async () => {
+  const open = await launch();
+  const start = (motion, mode) => motion.update(
+    { phase: "connecting", authenticated: true, mode },
+    { phase: "connected", mode: mode === "fast" ? "mixnet" : "fast" }
+  );
+  for (const mode of ["fast", "mixnet"]) {
+    const { motion, win, workers, arcs, ripples, prefs } = open();
+    for (const action of ["keydown", "connected", "offline", "disable"]) {
+      start(motion, mode);
+      const arc = arcs.at(-1);
+      assert.equal(arc.animation.direction, mode === "fast" ? "normal" : "reverse");
+      assert.ok(!arc.removed);
+      if (action === "keydown") win.dispatchEvent(new Event(action));
+      else if (action === "disable") prefs.setBoolPref(enabled, false);
+      else motion.update({ phase: action, mode }, { phase: "connecting", mode });
+      assert.ok(arc.removed);
+    }
+    start(motion, mode);
+    assert.equal(arcs.length, 4);
+    assert.equal(workers.length + ripples.length, 0);
+    prefs.setBoolPref(enabled, true);
+  }
+  for (const options of [{ hardware: false }, { reduced: true }, { hidden: true }]) {
+    const { motion, arcs } = open(options);
+    start(motion, "fast");
+    assert.equal(arcs.length, 0);
+  }
 });
 
 test("Skip, Escape and disable stop rendering but not login; disable reaches every window", async () => {

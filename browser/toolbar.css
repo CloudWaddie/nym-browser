@@ -264,3 +264,19 @@
 }
 
 #nym-route[phase="connecting"] { opacity: .65; }
+#tabbrowser-tabbox:has(> #nym-mode-warp) {
+  position: relative;
+  overflow: clip;
+  isolation: isolate;
+}
+#nym-mode-warp {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transform-origin: 50% 0;
+  background: radial-gradient(ellipse 76% 135% at 50% 145%,
+    transparent 93%, #28ffa819 96%, #40ffaf6b calc(100% - 3px),
+    #e3fff6 calc(100% - 1px), white calc(100% + 1px),
+    #40ffaf6b calc(100% + 3px), #28ffa819 104%, transparent 107%);
+}

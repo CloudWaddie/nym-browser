@@ -72,6 +72,8 @@ as soon as it’s verified. **Skip** or **Esc** skips just the animation;
 Use **Settings → Nym → Appearance** to turn animations back on or replay
 the full sequence without changing your connection. Reduced motion,
 unavailable hardware acceleration or poor frame pacing use a still image.
+Switching between Mixnet and Fast sends a brief arc across the page.
+Reconnecting or changing exits only ripples the route icon.
 
 | Mode | Route |
 | --- | --- |
