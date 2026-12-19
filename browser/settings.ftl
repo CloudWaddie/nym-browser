@@ -28,9 +28,14 @@ nym-cancel =
     .label = Cancel
 nym-account =
     .label = Logged in to NymVPN
-    .description = Logging out disconnects this browser and ends your session.
+    .description = Logging out disconnects this browser and deletes any saved Nym login.
 nym-logout =
     .label = Log out
+nym-saved-login =
+    .label = Saved login
+    .description = Delete the encrypted code without ending your current session.
+nym-forget =
+    .label = Forget login
 
 nym-modes =
     .label = Connection mode

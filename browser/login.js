@@ -40,18 +40,48 @@ window.NymLogin = {
     return { dialog, signal, close };
   },
 
-  request() {
+  request({ unlock, forget }) {
     const { promise, resolve } = Promise.withResolvers();
     const { dialog, signal, close } = this.open("nym-login-template");
     const field = dialog.querySelector("#nym-code");
     const count = dialog.querySelector("#nym-count");
     const meter = dialog.querySelector("#nym-meter");
     const error = dialog.querySelector("#nym-code-error");
+    const remember = dialog.querySelector("#nym-remember");
+    const passwords = dialog.querySelector("#nym-passwords");
+    const password = dialog.querySelector("#nym-password");
+    const confirm = dialog.querySelector("#nym-confirm");
+    const submitButton = dialog.querySelector("#nym-submit");
+    const forgetButton = dialog.querySelector("#nym-forget");
+    const note = dialog.querySelector("#nym-login-note");
+    const sessionNote = note.textContent;
 
     signal.addEventListener("abort", () => {
-      field.value = "";
+      field.value = password.value = confirm.value = "";
       resolve(null);
     });
+    function render() {
+      const locked = !!unlock;
+      dialog.setAttribute("aria-labelledby", locked ? "nym-password-label" : "nym-login-label");
+      dialog.querySelector("#nym-entry").hidden = locked;
+      dialog.querySelector("#nym-remember-label").hidden = locked;
+      passwords.hidden = !locked && !remember.checked;
+      confirm.hidden = locked;
+      password.placeholder = locked ? "Enter your local password" : "At least 12 characters";
+      forgetButton.hidden = !locked;
+      submitButton.textContent = locked ? "Unlock and connect" : "Log in and connect";
+      note.textContent = locked ? "Your password unlocks the saved code on this device. If you’ve forgotten it, you’ll need your 24 words." :
+        remember.checked ? "This registers your browser and saves your code encrypted on this device. Use a unique password to unlock it after you quit." : sessionNote;
+      password.value = confirm.value = error.textContent = "";
+      (passwords.hidden ? field : password).focus();
+    }
+    remember.addEventListener("change", render, { signal });
+    forgetButton.addEventListener("click", () => {
+      if (forget()) {
+        unlock = null;
+        render();
+      }
+    }, { signal });
     function update() {
       const words = field.value.trim().split(/\s+/).filter(Boolean);
       count.textContent = `${words.length} / 24 words`;
@@ -61,21 +91,59 @@ window.NymLogin = {
         words.length > 24 ? "Your access code should have exactly 24 words." : "";
       return !invalid && words.length === 24;
     }
-    function submit() {
+    async function submit() {
+      if (submitButton.disabled) return;
+      if (unlock) {
+        if (!password.value) {
+          error.textContent = "Enter your local unlock password.";
+          password.focus();
+          return;
+        }
+        submitButton.disabled = forgetButton.disabled = password.disabled = true;
+        submitButton.textContent = "Unlocking…";
+        error.textContent = "";
+        try {
+          const code = await unlock(password.value);
+          if (signal.aborted) return;
+          resolve(code);
+          close();
+        } catch {
+          if (signal.aborted) return;
+          submitButton.disabled = forgetButton.disabled = password.disabled = false;
+          render();
+          error.textContent = "Wrong password or unreadable saved login. Try again or forget it and enter your code.";
+        }
+        return;
+      }
       if (!update()) {
         if (!error.textContent) error.textContent = "Enter all 24 words to continue.";
         field.focus();
         return;
       }
-      resolve(field.value);
+      if (remember.checked) {
+        if ([...password.value.trim()].length < 12 ||
+            password.value.trim().replace(/\s+/g, " ") === field.value.trim().replace(/\s+/g, " ")) {
+          error.textContent = "Choose a separate password with at least 12 characters.";
+          password.focus();
+          return;
+        }
+        if (password.value !== confirm.value) {
+          error.textContent = "The passwords don’t match.";
+          confirm.focus();
+          return;
+        }
+      }
+      resolve({ code: field.value, password: remember.checked ? password.value : null });
       close();
     }
-    window.addEventListener("deactivate", () => { field.revealPassword = false; }, { signal });
+    window.addEventListener("deactivate", () => {
+      field.revealPassword = password.revealPassword = confirm.revealPassword = false;
+    }, { signal });
     dialog.querySelector("#nym-back-login").addEventListener("click", close, { signal });
-    dialog.querySelector("#nym-submit").addEventListener("click", submit, { signal });
+    submitButton.addEventListener("click", submit, { signal });
     field.addEventListener("input", update, { signal });
-    field.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !event.isComposing) {
+    dialog.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing && event.target.type === "password") {
         event.preventDefault();
         submit();
       }
@@ -92,7 +160,7 @@ window.NymLogin = {
       field.setRangeText(normalized, field.selectionStart, field.selectionEnd, "end");
       update();
     }, { signal });
-    field.focus();
+    render();
     return { promise, cancel: close };
   },
 

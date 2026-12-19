@@ -2,6 +2,7 @@ mod account;
 mod fast;
 mod mixnet;
 mod options;
+mod vault;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::json;
@@ -58,6 +59,9 @@ fn watch_parent() -> Result<()> {
 async fn run() -> Result<()> {
     watch_parent()?;
     let mode = env::args().nth(1).context("invalid")?;
+    if matches!(mode.as_str(), "seal-login" | "unlock-login") {
+        return vault::run(&mode);
+    }
     let profile = if mode == "mixnet" || mode == "check-options" {
         let mut line = String::new();
         io::stdin().read_line(&mut line)?;

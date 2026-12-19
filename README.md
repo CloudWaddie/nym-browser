@@ -48,10 +48,21 @@ See [release verification](docs/updates.md#first-installation) for downloads.
 
 Select **Log in with NymVPN**, type or paste your 24-word access code into
 the browser's sign-in screen, then select **Log in and connect**. The
-first login registers a device on your subscription.
-The code stays in memory for the session. **Disconnect** blocks browsing
-but keeps you logged in. **Settings → Nym → Log out** ends the session.
-Logging out does not remove the device from your NymVPN account.
+first login registers a device on your subscription. By default, your
+code stays in memory only until you log out or quit.
+
+Turn on **Remember me on this device** before logging in to save an
+encrypted copy of the code after successful authentication. Choose a
+unique local unlock password (at least 12 characters) and keep your
+24 words safe. The browser still starts offline. Select **Connect** and
+enter your password to unlock and verify your account again. If you
+forget the password, choose **Forget login and enter access code** on
+the unlock screen. This deletes the saved copy; there’s no password reset.
+
+**Disconnect** blocks browsing but keeps you logged in. In **Settings → Nym**,
+**Forget login** deletes the saved copy without ending your current session.
+**Log out** ends the session and deletes any saved login. Neither action
+removes the device from your NymVPN account.
 
 <p>
   <img src="docs/media/welcome.png" alt="Nym Browser welcome screen with the Log in with NymVPN button" width="49%">
@@ -154,9 +165,16 @@ Profile and device data locations:
 * Windows: `%LOCALAPPDATA%\NymBrowser`
 * macOS: `~/Library/Application Support/NymBrowser`
 
-Treat `accounts/` as sensitive: it
-contains device keys and bandwidth credentials. The browser does not write
-the access code to this directory.
+Treat `accounts/` as sensitive: it contains device keys and bandwidth
+credentials, not the access code. These remain after logout.
+
+The optional `profile/nym-login.age` file contains the access code
+encrypted by [age](https://github.com/str4d/rage) using scrypt
+(N = 2¹⁷, r = 8, p = 1) and ChaCha20-Poly1305. Nym Browser doesn’t save
+the unlock password, use an OS keychain for this login, or upload the
+file. Anyone with a copy can try password guesses offline. Protect your
+profile and backups: deletion doesn’t erase backups or guarantee secure
+erasure. Encryption at rest doesn’t protect an unlocked session.
 
 ## Maintenance
 

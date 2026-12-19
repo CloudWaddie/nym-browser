@@ -54,7 +54,7 @@ Preferences.addSetting({
   deps: ["nymStatus"],
   getControlConfig(config) {
     const actions = {
-      offline: state.authenticated ? "nym-connect" : "nym-login",
+      offline: state.authenticated || state.remembered ? "nym-connect" : "nym-login",
       connecting: "nym-cancel",
       connected: "nym-disconnect",
     };
@@ -80,6 +80,17 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "nymLogout",
   onUserClick: () => Nym.logout(),
+});
+
+Preferences.addSetting({
+  id: "nymSavedLogin",
+  deps: ["nymStatus"],
+  visible: () => state.remembered && state.phase !== "connecting",
+});
+
+Preferences.addSetting({
+  id: "nymForget",
+  onUserClick: () => Nym.forgetLogin(window.browsingContext.topChromeWindow),
 });
 
 Preferences.addSetting({
@@ -142,6 +153,12 @@ SettingGroupManager.registerGroups({
         control: "moz-box-item",
         l10nId: "nym-account",
         items: [{ id: "nymLogout", control: "moz-button", slot: "actions", l10nId: "nym-logout" }],
+      },
+      {
+        id: "nymSavedLogin",
+        control: "moz-box-item",
+        l10nId: "nym-saved-login",
+        items: [{ id: "nymForget", control: "moz-button", slot: "actions", l10nId: "nym-forget" }],
       },
     ],
   },

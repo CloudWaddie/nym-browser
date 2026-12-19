@@ -4,17 +4,32 @@
     <html:div class="nym-waves" aria-hidden="true"/>
     <html:div class="nym-login-body">
       <html:div class="nym-brand"><html:img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"/>Browser</html:div>
-      <html:div class="nym-code-label">
-        <html:label id="nym-login-label" for="nym-code">NymVPN access code</html:label>
-        <html:span id="nym-count" role="status">0 / 24 words</html:span>
+      <html:div id="nym-entry">
+        <html:div class="nym-code-label">
+          <html:label id="nym-login-label" for="nym-code">NymVPN access code</html:label>
+          <html:span id="nym-count" role="status">0 / 24 words</html:span>
+        </html:div>
+        <html:input id="nym-code" type="password" autocomplete="off" spellcheck="false"
+                    autocapitalize="off" maxlength="512" dir="ltr" autofocus="autofocus"
+                    aria-describedby="nym-code-error nym-login-note" placeholder="Type or paste your 24 words"/>
+        <html:div id="nym-meter" aria-hidden="true"/>
       </html:div>
-      <html:input id="nym-code" type="password" autocomplete="off" spellcheck="false"
-                  autocapitalize="off" maxlength="512" dir="ltr" autofocus="autofocus"
-                  aria-describedby="nym-code-error nym-login-note" placeholder="Type or paste your 24 words"/>
-      <html:div id="nym-meter" aria-hidden="true"/>
+      <html:div id="nym-passwords" hidden="hidden">
+        <html:label id="nym-password-label" for="nym-password">Local unlock password</html:label>
+        <html:input id="nym-password" type="password" autocomplete="off" maxlength="256"
+                    aria-describedby="nym-code-error nym-login-note" placeholder="At least 12 characters"/>
+        <html:input id="nym-confirm" type="password" autocomplete="off" maxlength="256"
+                    aria-label="Confirm local unlock password" placeholder="Confirm password"/>
+      </html:div>
       <html:p id="nym-code-error" role="alert"/>
       <html:button id="nym-submit" class="nym-primary" type="button">Log in and connect</html:button>
+      <html:label id="nym-remember-label">
+        <html:input id="nym-remember" type="checkbox" role="switch" autocomplete="off"
+                    aria-controls="nym-passwords" aria-describedby="nym-login-note"/>
+        Remember me on this device
+      </html:label>
       <html:p id="nym-login-note">This registers your browser as a device. Your code stays in memory until you log out or quit.</html:p>
+      <html:button id="nym-forget" type="button" hidden="hidden">Forget login and enter access code</html:button>
       <html:button id="nym-back-login" type="button">Back</html:button>
     </html:div>
   </html:dialog>
