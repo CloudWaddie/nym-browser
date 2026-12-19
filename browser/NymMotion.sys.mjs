@@ -2,6 +2,22 @@ const enabledPref = "nym.animations.enabled";
 const connectedPref = "nym.animations.hasConnected";
 let connectedThisLaunch = false;
 let slow = false;
+let sky;
+const arrivals = new WeakSet();
+
+function capable(win) {
+  try {
+    return win.navigator.hardwareConcurrency >= 4 &&
+      Services.sysinfo.getProperty("memsize") > 4 * 1024 ** 3;
+  } catch {
+    return false;
+  }
+}
+
+function fallback() {
+  slow = true;
+  Services.obs.notifyObservers(null, "nym-motion-fallback");
+}
 
 export class Motion {
   #win;
@@ -10,6 +26,9 @@ export class Motion {
   #switch;
   #preview;
   #reduced;
+  #sampling;
+  #monitor;
+  #online = false;
 
   constructor(win) {
     this.#win = win;
@@ -19,6 +38,7 @@ export class Motion {
       win.document.documentElement.toggleAttribute("nym-motion", this.enabled);
       win.dispatchEvent(new win.Event("NymMotionChange"));
       if (!this.enabled || !this.#visible()) this.stop();
+      this.watchHome();
     };
     Services.prefs.addObserver(enabledPref, refresh);
     Services.obs.addObserver(refresh, "nym-motion-fallback");
@@ -26,10 +46,15 @@ export class Motion {
     win.document.addEventListener("visibilitychange", refresh);
     win.addEventListener("activate", refresh);
     for (const event of ["deactivate", "TabSelect"]) {
-      win.addEventListener(event, () => this.stop());
+      win.addEventListener(event, () => {
+        this.stop();
+        this.watchHome();
+      });
     }
     win.addEventListener("unload", () => {
       this.stop();
+      this.#online = false;
+      this.watchHome();
       Services.prefs.removeObserver(enabledPref, refresh);
       Services.obs.removeObserver(refresh, "nym-motion-fallback");
     }, { once: true });
@@ -40,6 +65,7 @@ export class Motion {
     if (!Services.prefs.getBoolPref(enabledPref, true)) return "Animations are off in Nym Settings.";
     if (this.#reduced.matches) return "Your system has reduced motion enabled.";
     if (this.#win.windowUtils.layerManagerType !== "WebRender") return "Hardware acceleration is unavailable.";
+    if (!capable(this.#win)) return "Using a still image to conserve system resources.";
     if (slow) return "Animation paused to keep the browser responsive.";
     return "";
   }
@@ -48,9 +74,50 @@ export class Motion {
     return !this.#win.document.hidden && this.#win.document.hasFocus();
   }
 
+  #now() {
+    const clock = this.#win.performance;
+    return clock.timeOrigin + clock.now();
+  }
+
+  get scene() {
+    if (!this.enabled || !sky) return null;
+    const now = this.#now();
+    return {
+      id: sky.id, mode: sky.mode, age: now - sky.start,
+      switched: now - sky.switched, east: now - sky.east,
+      strike: sky.strike, elapsed: now - sky.peak,
+    };
+  }
+
+  watchHome() {
+    const win = this.#win;
+    if (this.#sampling) win.cancelAnimationFrame(this.#sampling);
+    if (this.#monitor) win.clearTimeout(this.#monitor);
+    if (!this.#online || !this.enabled || !this.#visible() ||
+        win.gBrowser.currentURI.spec !== "about:mullvad-browser") return;
+    let previous, misses = 0, frames = 0;
+    const sample = now => {
+      if (!this.#visible()) return;
+      if (now - previous > 42) misses++;
+      previous = now;
+      if (misses >= 8) return fallback();
+      if (++frames < 18) this.#sampling = win.requestAnimationFrame(sample);
+      else this.#monitor = win.setTimeout(() => this.watchHome(), 5000);
+    };
+    this.#sampling = win.requestAnimationFrame(sample);
+  }
+
   rememberOrigin(field) {
     const rect = field?.getBoundingClientRect();
-    this.#origin = rect?.width ? [rect.right - 18, rect.top + rect.height / 2] : null;
+    this.#origin = null;
+    if (!rect?.width || !this.enabled || connectedThisLaunch) return;
+    const body = field.closest(".nym-login-body");
+    this.#origin = {
+      x: rect.right - 44, y: rect.top + rect.height / 2,
+      field: rect,
+      brand: body.querySelector(".nym-brand").getBoundingClientRect(),
+      submit: body.querySelector("#nym-submit").getBoundingClientRect(),
+    };
   }
 
   stop() {
@@ -61,8 +128,34 @@ export class Motion {
 
   update(state, previous) {
     const { phase, mode, authenticated } = state;
+    this.#online = phase === "connected";
+    if (!authenticated && sky) {
+      sky = null;
+      this.#win.dispatchEvent(new this.#win.Event("NymMotionChange"));
+    }
     if (phase === "connected") {
       this.#switch?.();
+      if (state.change && previous?.phase !== phase && !arrivals.has(state)) {
+        arrivals.add(state);
+        const now = this.#now();
+        const first = !connectedThisLaunch;
+        const exit = state.change === "exit";
+        const switched = state.change === "mode";
+        const short = Services.prefs.getBoolPref(connectedPref, false);
+        const peak = now + (exit ? 1350 : first ? short ? 2580 : 4020 : 1800);
+        const strike = !switched && this.enabled && (!sky || peak - sky.peak > 3500);
+        sky = {
+          id: (sky?.id ?? 0) + 1, mode, start: sky?.start ?? now,
+          switched: switched ? now : sky?.switched ?? -Infinity,
+          east: exit ? now : sky?.east ?? -Infinity,
+          strike: strike ? exit ? "exit" : "entry" : null,
+          peak: strike ? peak : sky?.peak ?? -Infinity,
+        };
+      }
+      if (previous?.phase !== phase) {
+        this.#win.dispatchEvent(new this.#win.Event("NymMotionChange"));
+        this.watchHome();
+      }
       if (!connectedThisLaunch) {
         connectedThisLaunch = true;
         if (!Services.prefs.getBoolPref(connectedPref, false)) {
@@ -72,6 +165,7 @@ export class Motion {
       return;
     }
     if (phase === previous?.phase && mode === previous.mode) return;
+    this.watchHome();
     this.#preview?.();
     this.stop();
     if (phase === "connecting" && previous && authenticated && this.enabled && this.#visible()) {
@@ -91,26 +185,72 @@ export class Motion {
   #switchMode(mode) {
     const win = this.#win;
     const viewport = win.document.getElementById("tabbrowser-tabbox");
-    const arc = win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
-    arc.id = "nym-mode-warp";
-    arc.setAttribute("aria-hidden", "true");
+    const canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+    canvas.id = "nym-mode-warp";
+    canvas.setAttribute("aria-hidden", "true");
+    if (win.gBrowser.currentURI.spec === "about:mullvad-browser" && mode === "mixnet") {
+      canvas.setAttribute("data-home", "");
+    }
+    let worker;
     const events = new win.AbortController();
     const stop = () => {
       if (this.#switch === stop) this.#switch = null;
       events.abort();
-      arc.remove();
+      worker?.postMessage("stop");
+      canvas.remove();
     };
     this.#switch = stop;
     for (const type of ["pointerdown", "keydown", "wheel", "resize"]) {
       win.addEventListener(type, stop, { capture: true, signal: events.signal });
     }
-    viewport.append(arc);
-    const warp = arc.animate([
-      { opacity: 0, transform: "translateY(38%) scaleY(1.4)" },
-      { opacity: .94, transform: "translateY(0) scaleY(1)", offset: .45 },
-      { opacity: 0, transform: "translateY(-4%) scaleY(.2)" },
-    ], { duration: 720, easing: "ease-in-out", direction: mode === "fast" ? "normal" : "reverse" });
-    warp.onfinish = stop;
+    viewport.append(canvas);
+    try {
+      worker = this.#render(canvas, { mode }, data => {
+        if (data === "done") stop();
+      });
+    } catch {
+      fallback();
+    }
+  }
+
+  #render(canvas, options, receive) {
+    const win = this.#win;
+    const width = win.innerWidth * win.devicePixelRatio;
+    const surface = canvas.transferControlToOffscreen();
+    const worker = new win.Worker("chrome://browser/content/nym/connection-worker.js");
+    worker.onerror = fallback;
+    worker.onmessage = ({ data }) => {
+      if (data === "static") fallback();
+      else receive(data);
+    };
+    worker.postMessage({ surface, width, ...options }, [surface]);
+    return worker;
+  }
+
+  #ignite(dialog, point, origin, rect) {
+    dialog.style.setProperty("--point-x", `${point[0]*100}%`);
+    dialog.style.setProperty("--point-y", `${point[1]*100}%`);
+    if (!origin) return;
+    const doc = this.#win.document;
+    const veil = dialog.querySelector(".nym-dissolve");
+    const template = doc.getElementById("nym-login-template").content;
+    veil.hidden = false;
+    veil.addEventListener("animationend", event => {
+      if (event.target === veil) veil.remove();
+    });
+    for (const key of ["brand", "field", "submit"]) {
+      const box = origin[key];
+      const item = key === "brand"
+        ? template.querySelector(".nym-brand").cloneNode(true)
+        : doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      if (key === "submit") item.textContent = template.querySelector("#nym-submit").textContent;
+      if (key !== "brand") item.className = `nym-fade-${key}`;
+      Object.assign(item.style, {
+        left: `${box.left - rect.left}px`, top: `${box.top - rect.top}px`,
+        width: `${box.width}px`, height: `${box.height}px`,
+      });
+      veil.append(item);
+    }
   }
 
   replay() {
@@ -155,19 +295,16 @@ export class Motion {
     const canvas = dialog.querySelector("canvas");
     let worker, playing = false;
     const finish = () => {
-      const frozen = playing && this.#visible() ? worker : null;
-      const rect = frozen && dialog.getBoundingClientRect();
-      if (frozen) {
-        frozen.postMessage("freeze");
-        worker = null;
-      }
+      const landing = playing && this.#visible() ? worker : null;
+      const rect = landing && dialog.getBoundingClientRect();
+      if (landing) worker = null;
       this.stop();
       close();
       if (!preview && this.#visible() && !win.gURLBar.focused &&
           win.gBrowser.currentURI.spec === "about:mullvad-browser") {
         win.gURLBar.focus();
       }
-      if (frozen) this.#fold(canvas, rect, frozen);
+      if (landing) this.#fold(canvas, rect, landing, short);
     };
     if ((!preview && connectedThisLaunch) || !this.enabled || !this.#visible()) {
       return finish;
@@ -178,7 +315,7 @@ export class Motion {
     const cancel = () => {
       playing = false;
       if (this.#cancel === cancel) this.#cancel = null;
-      worker?.terminate();
+      worker?.postMessage("stop");
       canvas.hidden = controls.hidden = true;
       delete dialog.dataset.playing;
       if (preview) dialog.querySelector("#nym-detail").textContent = this.#staticReason() || "Preview paused.";
@@ -198,74 +335,72 @@ export class Motion {
       Services.prefs.setBoolPref(enabledPref, false);
       if (preview) close();
     });
-    const fallback = () => {
-      slow = true;
-      Services.obs.notifyObservers(null, "nym-motion-fallback");
-    };
     try {
       const rect = dialog.getBoundingClientRect();
-      const point = origin && !short && !preview
-        ? [(origin[0] - rect.left) / rect.width, (origin[1] - rect.top) / rect.height]
-        : [.5, .5];
-      worker = new win.Worker("chrome://browser/content/nym/connection-worker.js");
-      worker.onerror = fallback;
-      worker.onmessage = ({ data }) => {
+      const point = short ? [.5, (587-132)/948] : origin && !preview
+        ? [(origin.x - rect.left) / rect.width, (origin.y - rect.top) / rect.height]
+        : [1184/1920, (533-132)/948];
+      this.#ignite(dialog, point, !short && !preview && origin, rect);
+      worker = this.#render(canvas, { point, short }, data => {
         if (this.#cancel !== cancel) return;
-        if (data === "static") {
-          fallback();
-        } else if (data === "done") {
+        if (data === "done") {
           if (preview) finish();
         } else {
           playing = true;
           canvas.hidden = false;
         }
-      };
-      const surface = canvas.transferControlToOffscreen();
-      worker.postMessage({ surface, point, short }, [surface]);
+      });
     } catch {
       fallback();
     }
     return finish;
   }
 
-  #fold(canvas, rect, worker) {
+  #fold(canvas, rect, worker, short) {
     const win = this.#win;
     const doc = win.document;
     const bar = doc.querySelector("#urlbar > .urlbar-background");
     const target = bar?.getBoundingClientRect();
-    if (!(target?.width && rect.width && rect.height)) return worker.terminate();
-    const light = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
-    light.id = "nym-fold";
-    Object.assign(light.style, {
-      left: `${rect.left}px`, top: `${rect.top}px`,
-      width: `${rect.width}px`, height: `${rect.height}px`,
-    });
+    if (!(target?.width && rect.width && rect.height)) return worker.postMessage("stop");
+    function layer(id, box) {
+      const element = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      element.id = id;
+      element.setAttribute("aria-hidden", "true");
+      Object.assign(element.style, {
+        left: `${box.left}px`, top: `${box.top}px`,
+        width: `${box.width}px`, height: `${box.height}px`,
+      });
+      doc.body.append(element);
+      return element;
+    }
+    const light = layer("nym-fold", rect);
+    const rim = layer("nym-arrival", target);
+    rim.style.borderRadius = win.getComputedStyle(bar).borderRadius;
     canvas.hidden = false;
     light.append(canvas);
-    doc.body.append(light);
-    const x = target.x + target.width / 2 - rect.x - rect.width / 2;
-    const y = target.y + target.height / 2 - rect.y - rect.height / 2;
-    const fold = light.animate([
-      { opacity: .88 },
-      { opacity: .68, offset: .42 },
-      { opacity: 0, transform: `translate(${x}px, ${y}px) scale(${target.width / rect.width}, ${target.height / rect.height})` },
-    ], { duration: 480, easing: "cubic-bezier(.36,0,.24,1)" });
-    const glow = bar.animate([
-      { boxShadow: "0 0 0 #69ffb900" },
-      { boxShadow: "0 0 18px 1px #69ffb9aa", offset: .55 },
-      { boxShadow: "0 0 0 #69ffb900" },
-    ], { duration: 740 });
+    worker.postMessage({ target: (target.left + target.width/2 - rect.left)/rect.width });
+    const delay = short ? 330 : 1590;
+    const duration = short ? 450 : 1100;
+    const glow = rim.animate([
+      { opacity: 0 }, { opacity: 1, offset: .4 },
+      { opacity: .94, offset: .46 }, { opacity: 0 },
+    ], { delay, duration, fill: "both" });
+    rim.style.setProperty("--flare-start", `${short ? 460 : 1950}ms`);
+    rim.style.setProperty("--flare-time", `${short ? 320 : 740}ms`);
     const events = new win.AbortController();
     const stop = () => {
       if (this.#cancel === stop) this.#cancel = null;
       events.abort();
-      worker.terminate();
-      fold.cancel();
+      worker.postMessage("stop");
       glow.cancel();
       light.remove();
+      rim.remove();
     };
     this.#cancel = stop;
-    fold.onfinish = () => light.remove();
+    worker.onmessage = ({ data }) => {
+      if (data === "static") fallback();
+      if (data === "landed") light.remove();
+    };
     glow.onfinish = stop;
     for (const type of ["pointerdown", "keydown", "wheel", "resize"]) {
       win.addEventListener(type, stop, { capture: true, signal: events.signal });

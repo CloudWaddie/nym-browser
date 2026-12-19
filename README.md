@@ -6,10 +6,10 @@ base and a private SOCKS proxy. It does not connect to Tor.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/switching.png">
-  <img src="docs/media/switching.gif" alt="Switching between Mixnet and Fast in the toolbar and inspecting each route" width="872">
+  <img src="docs/media/switching.gif" alt="Switching to Fast draws an arc across the new tab. Switching back to Mixnet brings up waves of light." width="608">
 </picture>
 
-*Linux browser demo with simulated connections and gateway locations.*
+*Recorded in the Linux browser. The demos use a sample access code and simulated connections and gateway locations.*
 
 This is an independent development build, not an official Nym release.
 It has not been audited. Both modes require an active
@@ -66,14 +66,49 @@ with the browser, so opening a tab doesn’t fetch it from the network.
 <img src="docs/media/new-tab.png" alt="Nym Browser new tab with an aurora over a mountain valley, search and a simulated Mixnet connection" width="872">
 
 The first connection in a profile shows the full animation. On later
-launches, the first connection uses a short version. The route is usable
-as soon as it’s verified. **Skip** or **Esc** skips just the animation;
+launches, the first connection uses a short version. If the route is
+ready sooner, the animation ends early. You can browse immediately.
+**Skip** or **Esc** skips just the animation;
 **Don’t show again** turns off decorative Nym motion across windows.
 Use **Settings → Nym → Appearance** to turn animations back on or replay
-the full sequence without changing your connection. Reduced motion,
-unavailable hardware acceleration or poor frame pacing use a still image.
-Switching between Mixnet and Fast sends a brief arc across the page.
-Reconnecting or changing exits only ripples the route icon.
+the full sequence without changing your connection.
+
+On the new tab, a light behind the left ridge reflects down the river
+after connection. A successful **New exit** lights the right ridge.
+Fast forms a single arch; Mixnet opens into curtains of light. Hidden tabs
+stop animating and pick up the same sky when you return. Reduced motion,
+limited CPU or memory, unavailable hardware acceleration or poor frame
+pacing keep the original still wallpaper instead.
+
+<details>
+<summary>First connection: retry an incorrect code and connect to Mixnet</summary>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/first-connection.png">
+  <img src="docs/media/first-connection.gif" alt="After an incorrect code, Enter code again returns to sign-in. On success, a point of light opens into a curved tunnel and waves of particles fold into the address bar." width="608" loading="lazy">
+</picture>
+
+</details>
+
+<details>
+<summary>Later launches: the short connection animation</summary>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/later-launch.png">
+  <img src="docs/media/later-launch.gif" alt="A short curved warp lights up the address bar as the connected new tab appears." width="640" loading="lazy">
+</picture>
+
+</details>
+
+<details>
+<summary>Living Aurora: see the valley light up on connection and exit change</summary>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/living-aurora.png">
+  <img src="docs/media/living-aurora.gif" alt="Light rises behind the left peak, reflects around the bends of the river, then appears behind the right peak after New exit succeeds." width="608" loading="lazy">
+</picture>
+
+</details>
 
 | Mode | Route |
 | --- | --- |
@@ -98,6 +133,16 @@ and skips gateways that advertise the same IP as your previous exit.
 It can change your public IP, but different exits may share an egress IP.
 The button is disabled if no alternative is known, including when an exit
 identity is pinned. Traffic stays blocked if the new connection fails.
+
+<details>
+<summary>Watch the route panel open and change exits</summary>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/new-exit.png">
+  <img src="docs/media/new-exit.gif" alt="The panel traces a Mixnet route. New exit pauses browsing and redraws the last hop when the new route is ready." width="550" loading="lazy">
+</picture>
+
+</details>
 
 ### Choose a country
 

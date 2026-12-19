@@ -1,5 +1,6 @@
 :root { color-scheme: dark; background: #161819; color: #f7faf8; font: 15px Arimo, sans-serif; }
 body {
+  isolation: isolate;
   display: grid;
   box-sizing: border-box;
   min-height: 100vh;
@@ -7,6 +8,29 @@ body {
   margin: 0;
   padding: 32px 24px max(32px, 10vh);
   text-align: center;
+}
+#nym-sky {
+  z-index: -1;
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+#nym-sky > div {
+  position: absolute;
+  width: max(100vw, 177.778vh);
+  aspect-ratio: 16 / 9;
+  top: 68%;
+  left: 50%;
+  transform: translate(-50%, -68%);
+  overflow: hidden;
+  background: url("chrome://browser/content/nym/sky.webp") center / cover;
+}
+#nym-sky span {
+  position: absolute;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  transform-origin: center bottom;
 }
 main { width: min(100%, 330px); }
 p { color: #b8bbbd; margin: 0 0 28px; line-height: 1.45; }
@@ -30,6 +54,23 @@ body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) {
   padding-bottom: max(32px, 22vh);
 }
 #start { width: min(100%, 560px); }
+:root[nym-motion] #home.nym-switching:not([hidden]) {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  display: flex;
+  gap: 14px;
+  width: auto;
+  max-width: calc(100% - 48px);
+  align-items: center;
+  border: 1px solid #dffff326;
+  border-radius: 12px;
+  background: #071416;
+  padding: 5px 5px 5px 14px;
+  & h1 { display: none; }
+  & #intro { margin: 0; color: #f6fffb; font-size: 14px; }
+  & #disconnect { width: auto; min-height: 34px; padding: 6px 12px; font-size: 13px; }
+}
 #start .nym-brand {
   font-size: clamp(32px, 6vw, 52px);
   margin-bottom: 32px;

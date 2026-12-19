@@ -12,7 +12,10 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
     }
     if (name === "Nym:Subscribe") {
       const chrome = this.browsingContext.topChromeWindow;
-      const motion = () => this.sendAsyncMessage("Nym:Motion", !!chrome.NymMotion?.enabled);
+      const motion = () => this.sendAsyncMessage("Nym:Motion", {
+        enabled: !!chrome.NymMotion?.enabled,
+        scene: chrome.NymMotion?.scene,
+      });
       chrome.addEventListener("NymMotionChange", motion);
       this.#stopMotion = () => chrome.removeEventListener("NymMotionChange", motion);
       motion();

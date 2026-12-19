@@ -1,4 +1,5 @@
 const el = id => document.getElementById(id);
+let lastMode;
 
 window.addEventListener("NymState", ({ detail: { phase, mode, error, authenticated, awaitingCode } }) => {
   const online = phase === "connected";
@@ -9,6 +10,8 @@ window.addEventListener("NymState", ({ detail: { phase, mode, error, authenticat
   el("home").hidden = online;
   el("home").classList.toggle("nym-scene", !authenticated && !online);
   el("home").classList.toggle("nym-busy", busy);
+  el("home").classList.toggle("nym-switching", busy && authenticated && mode === "mixnet" && lastMode === "fast");
+  if (!busy) lastMode = mode;
   document.title = online ? "New Tab" : busy ? "Connecting" : authenticated ? "Offline" : "Log in";
   el("intro").textContent = busy ? (authenticated ? `Connecting to ${name}…` : "Logging in…") :
     authenticated ? "Browsing is blocked until you reconnect." : "Use your 24-word NymVPN access code.";

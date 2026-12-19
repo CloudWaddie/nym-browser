@@ -309,6 +309,7 @@ def overlay(app, platform):
         "toolbar.js",
         "toolbar.css",
         "home.js",
+        "sky.js",
         "home.css",
         "login.js",
         "onboarding.css",

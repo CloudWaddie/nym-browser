@@ -9,7 +9,7 @@ window.addEventListener("load", () => {
   const picker = el("picker");
   const search = el("search");
   const list = el("countries");
-  let picking, route;
+  let picking, route, rotating;
 
   function toggle() {
     if (panel.state !== "closed") {
@@ -148,7 +148,9 @@ window.addEventListener("load", () => {
 
   icon.addEventListener("command", toggle);
   el("rotate").addEventListener("click", () => {
-    panel.hidePopup();
+    if (!route.endpoints?.canRotate || !route.endpoints.exit?.id) return;
+    rotating = route;
+    panel.removeAttribute("data-arrived");
     Nym.rotateExit(window);
   });
   el("settings").addEventListener("click", () => {
@@ -159,7 +161,14 @@ window.addEventListener("load", () => {
     panel.hidePopup();
     Nym.connect("mixnet", window);
   });
-  panel.addEventListener("popuphidden", back);
+  panel.addEventListener("popupshowing", () => {
+    panel.toggleAttribute("data-unfold", motion.enabled);
+  });
+  panel.addEventListener("popuphidden", () => {
+    panel.removeAttribute("data-unfold");
+    panel.removeAttribute("data-arrived");
+    back();
+  });
   el("disconnect").addEventListener("click", () => {
     panel.hidePopup();
     Nym.disconnect();
@@ -176,6 +185,7 @@ window.addEventListener("load", () => {
 
   function locationChanged() {
     motion.stop();
+    motion.watchHome();
     const uri = gBrowser.currentURI;
     const web = ["http", "https"].includes(uri.scheme);
     el("site").hidden = !web || route?.phase !== "connected";
@@ -191,9 +201,18 @@ window.addEventListener("load", () => {
     const { phase, mode, error, endpoints, authenticated, mixnet, countries } = state;
     if (phase !== route?.phase || mode !== route?.mode || countries !== route?.countries) back();
     motion.update(state, route);
-    route = state;
     const online = phase === "connected";
     const busy = phase === "connecting";
+    const startingRotation = rotating && !busy && !online && !error && authenticated &&
+      rotating === route;
+    route = state;
+    if (rotating && (mode !== rotating.mode || (!startingRotation && !busy))) {
+      if (online && mode === rotating.mode && panel.state === "open") {
+        panel.toggleAttribute("data-arrived", motion.enabled);
+      }
+      rotating = null;
+    }
+    panel.toggleAttribute("data-rotating", !!rotating);
     const name = mode === "mixnet" ? "Mixnet" : "Fast";
     const status = online ? "Connected" : busy ? "Connecting…" : "Offline";
     el("controls").setAttribute("phase", phase);
@@ -205,9 +224,9 @@ window.addEventListener("load", () => {
     icon.setAttribute("phase", phase);
     icon.setAttribute("tooltiptext", `Nym route · ${status}`);
     const mixed = mode === "mixnet" && !mixnet?.direct;
-    el("status").textContent = online ? `${name} route` :
+    el("status").textContent = rotating ? "Browsing paused" : online ? `${name} route` :
       busy ? `Connecting to ${name}…` : authenticated ? `${name} is offline` : "Nym is offline";
-    el("rotate").hidden = !online;
+    el("rotate").hidden = !online && !rotating;
     el("rotate").disabled = !endpoints?.canRotate;
     el("rotate").title = endpoints?.canRotate
       ? "Reconnect all tabs through a different exit. Your public IP may change."
@@ -219,13 +238,22 @@ window.addEventListener("load", () => {
       } catch {}
     }
     const saved = options["route.entry_country"] || options["route.exit_country"];
-    el("path").hidden = !online && !(authenticated && !busy && (countries || saved));
-    el("path").toggleAttribute("data-connected", online);
-    el("start").hidden = !online;
+    el("path").hidden = !online && !rotating && !(authenticated && !busy && (countries || saved));
+    el("path").toggleAttribute("data-route", online || !!rotating);
+    el("start").hidden = !online && !rotating;
     el("site").hidden = !online || !el("destination").textContent;
-    el("layers").hidden = !online || !mixed;
+    el("layers").hidden = (!online && !rotating) || !mixed;
     el("selection").textContent = mixnet?.deterministic ? "Deterministic" : "Selected per packet";
-    if (!el("path").hidden) {
+    el("entry").querySelector(".nym-role").textContent = rotating ? "Previous entry" : "Entry";
+    if (rotating) {
+      showGateway("entry", rotating.endpoints.entry, {});
+      showGateway("exit", null, {});
+      el("exit-country").textContent = "Choosing an exit…";
+      for (const role of ["entry", "exit"]) {
+        el(role).disabled = true;
+        el(role).removeAttribute("title");
+      }
+    } else if (!el("path").hidden) {
       showGateway("entry", endpoints?.entry, options);
       showGateway("exit", endpoints?.exit, options);
     }
@@ -236,7 +264,7 @@ window.addEventListener("load", () => {
       if (!mixnet.loop) warnings.push("Loop cover off.");
       if (!mixnet.anonymous) warnings.push("Anonymous replies off.");
     }
-    el("notice").textContent = online ? warnings.join(" ") :
+    el("notice").textContent = rotating ? "" : online ? warnings.join(" ") :
       busy ? "Browsing is blocked until the route is ready." :
       error ? "" : authenticated ? "Choose a mode to reconnect." : "Log in to NymVPN to start browsing.";
     el("fallback").hidden = !(error && authenticated && mode === "fast");

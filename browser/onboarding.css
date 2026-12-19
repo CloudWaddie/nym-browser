@@ -285,12 +285,39 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   outline-offset: 3px;
 }
 #nym-signin[data-playing] {
-  background: #061418;
+  background: radial-gradient(circle at var(--point-x) var(--point-y),
+    white 3px, #adffdc 5px, #41fcb882 9px, #10765673 25px, transparent 72px) #061418;
   padding: clamp(10px, 2.5vw, 30px);
   align-items: end;
   justify-content: space-between;
   flex-wrap: wrap-reverse;
   gap: 14px;
+}
+#nym-signin:not([data-playing]) .nym-dissolve { display: none; }
+#nym-signin .nym-dissolve {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: nym-dissolve .44s ease-out both;
+}
+#nym-signin .nym-dissolve > div { position: absolute; box-sizing: border-box; }
+.nym-fade-field {
+  border: 1px solid #5bf0a0;
+  border-radius: 9px;
+  background: radial-gradient(circle, #fff 3px, transparent 3.5px) 12px 50% / 10px 100% repeat-x;
+  mask-image: linear-gradient(to right, transparent, black 5%, black 85%, transparent 94%);
+}
+.nym-fade-submit {
+  background: #5bf0a0;
+  border-radius: 8px;
+  color: #0b2114;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+@keyframes nym-dissolve {
+  from { opacity: .92; }
+  to { opacity: 0; transform: translateY(-6px); visibility: hidden; }
 }
 #nym-signin canvas:not([hidden]) {
   position: absolute;
@@ -358,25 +385,37 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   border-inline-start: 1px solid #ffffff33;
 }
 #nym-signin #nym-skip { order: -1; }
-#nym-fold {
+#nym-fold, #nym-arrival {
   position: fixed;
   z-index: 21;
   pointer-events: none;
-  mix-blend-mode: screen;
-  mask-image: radial-gradient(ellipse 70% 66%, black 46%, transparent 73%);
-  transform-origin: center;
-  border-radius: 8px;
-  overflow: hidden;
 }
 #nym-fold canvas { width: 100%; height: 100%; }
-#nym-fold::after {
+#nym-arrival {
+  box-shadow: 0 0 0 2px #f6fffc, 0 0 5px 3px #abffdd,
+              0 0 16px 5px #23ffad, 0 0 46px 12px #00ee9d94;
+}
+#nym-arrival::before, #nym-arrival::after {
   content: "";
   position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at center, white 2%, #a6ffdcba 29%, #34ffb244 55%, transparent 76%);
-  animation: nym-bloom .48s ease-out both;
+  top: 100%;
 }
-@keyframes nym-bloom {
-  0%, 100% { opacity: 0; }
-  36% { opacity: .88; }
+#nym-arrival::before {
+  left: -28%;
+  width: 156%;
+  height: 70px;
+  background: radial-gradient(ellipse 50% 100% at 50% 0,
+    #f7fffd 0%, #b4ffdeeb 9%, #3bffae99 28%, #15e89930 61%, transparent);
+}
+#nym-arrival::after {
+  left: -12%;
+  width: 24%;
+  height: 16px;
+  background: radial-gradient(ellipse at 50% 0, #fff 10%, #aeffdebd 42%, transparent 72%);
+  animation: nym-flare var(--flare-time) ease-in-out var(--flare-start) both;
+}
+@keyframes nym-flare {
+  from { transform: translateX(0); opacity: 0; }
+  40%, 60% { opacity: 1; }
+  to { transform: translateX(416%); opacity: 0; }
 }

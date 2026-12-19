@@ -21,6 +21,9 @@
 </html:template>
 <html:template id="nym-progress-template">
   <html:dialog class="nym-scene" id="nym-signin" aria-labelledby="nym-step" aria-describedby="nym-detail">
+    <html:div class="nym-dissolve" aria-hidden="true" hidden="hidden">
+      <html:div class="nym-waves"/>
+    </html:div>
     <html:canvas aria-hidden="true" hidden="hidden"/>
     <html:div class="nym-skip" hidden="hidden">
       <html:button id="nym-skip" type="button" aria-keyshortcuts="Escape">Skip <html:kbd>Esc</html:kbd></html:button>
