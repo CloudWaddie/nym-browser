@@ -214,6 +214,16 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   .nym-scene .nym-primary:active { transform: scale(.98); }
   #nym-signin .nym-login-body .nym-brand { animation-name: nym-lift; }
 }
+:root:not([nym-motion]) .nym-scene *,
+:root:not([nym-motion]) .nym-scene ::before,
+:root:not([nym-motion]) .nym-scene ::after {
+  animation: none !important;
+  transition: none !important;
+}
+:root:is([nym-paused], :-moz-window-inactive) .nym-scene .nym-waves::before,
+:root:is([nym-paused], :-moz-window-inactive) .nym-scene .nym-waves::after {
+  animation-play-state: paused !important;
+}
 @keyframes nym-tide {
   from { transform: translate(-9%, -4%) skewY(-8deg) scaleY(.92); }
   to { transform: translate(0, 4%) skewY(5deg) scaleY(1.1); }
@@ -228,15 +238,14 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   --light: #71ffbb;
   --halo: #22ee9230;
   --ink: #0e2421;
-  background: radial-gradient(ellipse at 50% 42%, var(--ink), #0d1314 78%);
+  z-index: 20;
+  background: linear-gradient(#05131588, #051315b8), #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
 }
 #nym-signin[data-step="error"] {
   --light: #ffbc9e;
   --halo: #ff74482e;
   --ink: #2b1c20;
-}
-#nym-signin[data-step="error"] .nym-waves {
-  filter: hue-rotate(222deg) saturate(.8);
+  background: radial-gradient(ellipse at 50% 42%, var(--ink), #0d1314 78%);
 }
 .nym-result {
   position: relative;
@@ -279,18 +288,9 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
 }
 .nym-core svg { width: 46px; }
 .nym-core path { display: none; }
-[data-step="success"] .nym-check,
 [data-step="error"][data-invalid] .nym-key,
 [data-step="error"]:not([data-invalid]) .nym-alert { display: block; }
-:is([data-step="error"], [data-step="success"]) .nym-core { background-image: none; }
-#nym-signin[data-step="success"] {
-  pointer-events: none;
-  z-index: 20;
-}
-[data-step="success"] .nym-core {
-  color: #073422;
-  background: var(--light);
-}
+[data-step="error"] .nym-core { background-image: none; }
 #nym-step {
   margin: 0 0 9px;
   font: 500 clamp(24px, 5vw, 32px)/1.2 NymSpace, sans-serif;
@@ -327,44 +327,138 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   outline: 2px solid var(--light);
   outline-offset: 3px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .nym-result { animation: nym-arrive .38s ease-out; }
-  [data-step="checking"] .nym-orbit::before,
-  [data-step="routing"] .nym-orbit::before { animation: nym-spin 1.6s linear infinite; }
-  [data-step="routing"] .nym-orbit::before { animation-duration: .85s; }
-  [data-step="checking"] .nym-core,
-  [data-step="routing"] .nym-core { animation: nym-breathe 1.6s ease-in-out infinite; }
-  [data-step="success"] .nym-core { animation: nym-pop .62s cubic-bezier(.22,.9,.3,1.38); }
-  [data-step="success"] .nym-check {
-    stroke-dasharray: 1;
-    animation: nym-tick .44s .18s ease-out backwards;
-  }
-  [data-step="success"] .nym-result::before {
-    content: "";
-    position: absolute;
-    top: 70px;
-    left: 50%;
-    width: 120px;
-    height: 120px;
-    translate: -50% -50%;
-    border-radius: 50%;
-    box-shadow: 0 0 8px var(--halo), inset 0 0 10px var(--halo);
-    animation: nym-bloom 1.4s ease-out both;
-  }
-  #nym-signin[data-step="success"] { animation: nym-release .46s 1.26s both; overflow: clip; }
-  [data-step="error"] .nym-core { animation: nym-nudge .48s ease-out; }
-  [data-step="error"] .nym-orbit::before { animation: nym-spin 16s linear infinite; }
-  [data-step="error"] #nym-retry { animation: nym-arrive .4s .08s backwards; }
+#nym-signin[data-playing] {
+  background: radial-gradient(circle at var(--point-x) var(--point-y),
+    white 3px, #adffdc 5px, #41fcb882 9px, #10765673 25px, transparent 72px) #061418;
+  padding: clamp(10px, 2.5vw, 30px);
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap-reverse;
+  gap: 14px;
 }
-@keyframes nym-spin { to { transform: rotate(1turn); } }
-@keyframes nym-breathe {
-  50% { transform: scale(.85); box-shadow: 0 0 0 1px var(--light), 0 0 30px 8px var(--halo), inset 0 0 36px var(--halo); }
+#nym-signin:not([data-playing]) .nym-dissolve { display: none; }
+#nym-signin .nym-dissolve {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: nym-dissolve .44s ease-out both;
 }
-@keyframes nym-tick { from { stroke-dashoffset: 1; } }
-@keyframes nym-pop { from { transform: scale(.55); } }
-@keyframes nym-bloom { to { transform: scale(14); opacity: 0; } }
-@keyframes nym-release { to { opacity: 0; } }
-@keyframes nym-nudge {
-  20%, 60% { transform: translateX(-5px) rotate(-6deg); }
-  40%, 80% { transform: translateX(4px) rotate(4deg); }
+#nym-signin .nym-dissolve > div { position: absolute; box-sizing: border-box; }
+.nym-fade-field {
+  border: 1px solid #5bf0a0;
+  border-radius: 9px;
+  background: radial-gradient(circle, #fff 3px, transparent 3.5px) 12px 50% / 10px 100% repeat-x;
+  mask-image: linear-gradient(to right, transparent, black 5%, black 85%, transparent 94%);
+}
+.nym-fade-submit {
+  background: #5bf0a0;
+  border-radius: 8px;
+  color: #0b2114;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}
+@keyframes nym-dissolve {
+  from { opacity: .92; }
+  to { opacity: 0; transform: translateY(-6px); visibility: hidden; }
+}
+#nym-signin canvas:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  animation: nym-open .24s ease-out;
+}
+@keyframes nym-open { from { opacity: 0; } }
+#nym-signin[data-playing] .nym-orbit { display: none; }
+#nym-signin[data-playing] .nym-result, .nym-skip:not([hidden]) {
+  width: auto;
+  max-width: 100%;
+  background: #071416eb;
+  border: 1px solid #dffff322;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  margin: 0;
+  font-size: 13px;
+}
+#nym-signin[data-playing] .nym-result {
+  order: -1;
+  text-align: start;
+  padding-inline-start: 14px;
+}
+#nym-signin[data-playing] #nym-step {
+  font: 500 14px/1.4 system-ui, sans-serif;
+  letter-spacing: 0;
+  margin: 0;
+}
+#nym-signin[data-playing] #nym-detail {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#nym-signin[data-playing] #nym-cancel, #nym-signin .nym-skip button {
+  color: #e0f2ec;
+  background: transparent;
+  font: 500 13px system-ui, sans-serif;
+  min-height: 34px;
+  border-radius: 7px;
+  padding: 6px 12px;
+  margin: 0;
+}
+#nym-signin[data-playing] #nym-cancel:hover,
+#nym-signin .nym-skip button:hover { background: #ffffff18; }
+#nym-signin .nym-skip button:focus-visible { outline: 2px solid #71ffbb; }
+#nym-signin .nym-skip { margin-inline-start: auto; gap: 2px; }
+#nym-signin .nym-skip kbd {
+  margin-inline-start: 5px;
+  border: 1px solid #ffffff30;
+  border-radius: 4px;
+  font: 11px system-ui, sans-serif;
+  padding: 1px 4px;
+}
+#nym-signin .nym-skip::before {
+  content: "";
+  height: 16px;
+  border-inline-start: 1px solid #ffffff33;
+}
+#nym-signin #nym-skip { order: -1; }
+#nym-fold, #nym-arrival {
+  position: fixed;
+  z-index: 21;
+  pointer-events: none;
+}
+#nym-fold canvas { width: 100%; height: 100%; }
+#nym-arrival {
+  box-shadow: 0 0 0 2px #f6fffc, 0 0 5px 3px #abffdd,
+              0 0 16px 5px #23ffad, 0 0 46px 12px #00ee9d94;
+}
+#nym-arrival::before, #nym-arrival::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+}
+#nym-arrival::before {
+  left: -28%;
+  width: 156%;
+  height: 70px;
+  background: radial-gradient(ellipse 50% 100% at 50% 0,
+    #f7fffd 0%, #b4ffdeeb 9%, #3bffae99 28%, #15e89930 61%, transparent);
+}
+#nym-arrival::after {
+  left: -12%;
+  width: 24%;
+  height: 16px;
+  background: radial-gradient(ellipse at 50% 0, #fff 10%, #aeffdebd 42%, transparent 72%);
+  animation: nym-flare var(--flare-time) ease-in-out var(--flare-start) both;
+}
+@keyframes nym-flare {
+  from { transform: translateX(0); opacity: 0; }
+  40%, 60% { opacity: 1; }
+  to { transform: translateX(416%); opacity: 0; }
 }

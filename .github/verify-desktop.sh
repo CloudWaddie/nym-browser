@@ -18,6 +18,6 @@ else
   python -m unittest discover -s tests -p test_network.py -v
 fi
 for file in browser/*.js browser/*.mjs; do node --check "$file"; done
-node --experimental-vm-modules --test tests/switch.test.mjs
+node --experimental-vm-modules --test tests/*.test.mjs
 sh -n nym-browser
 python -m desktop.verify

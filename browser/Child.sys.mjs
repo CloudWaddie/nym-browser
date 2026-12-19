@@ -15,6 +15,11 @@ export class AboutMullvadBrowserChild extends JSWindowActorChild {
   }
 
   receiveMessage({ name, data }) {
+    if (name === "Nym:Motion") {
+      const win = this.contentWindow;
+      win.document.documentElement.toggleAttribute("nym-motion", data.enabled);
+      win.dispatchEvent(new win.CustomEvent("NymSky", { detail: Cu.cloneInto(data.scene, win) }));
+    }
     if (name === "Nym:State") {
       this.mode = data.mode;
       const win = this.contentWindow;

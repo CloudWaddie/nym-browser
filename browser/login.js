@@ -1,5 +1,5 @@
 window.NymLogin = {
-  open(template, cancel) {
+  open(template, cancel, modal = true) {
     const dialog = document.getElementById(template).content.firstElementChild.cloneNode(true);
     document.body.append(dialog);
     const viewport = document.getElementById("tabbrowser-tabbox");
@@ -8,6 +8,9 @@ window.NymLogin = {
 
     function close() {
       if (signal.aborted) return;
+      if (template === "nym-login-template") {
+        window.NymMotion?.rememberOrigin(dialog.querySelector("#nym-code"));
+      }
       events.abort();
       dialog.close();
       dialog.remove();
@@ -32,7 +35,8 @@ window.NymLogin = {
     dialog.addEventListener("cancel", cancel ?? close, { signal });
     try {
       fit();
-      dialog.showModal();
+      if (modal) dialog.showModal();
+      else dialog.open = true;
     } catch (e) {
       close();
       throw e;
@@ -165,13 +169,14 @@ window.NymLogin = {
   },
 
   follow(nym, mode) {
-    const { dialog, signal, close } = this.open("nym-progress-template", cancel);
+    const view = this.open("nym-progress-template", cancel, false);
+    const { dialog, signal, close } = view;
     const title = dialog.querySelector("#nym-step");
     const subtitle = dialog.querySelector("#nym-detail");
     const retry = dialog.querySelector("#nym-retry");
     const back = dialog.querySelector("#nym-cancel");
     const name = mode === "mixnet" ? "Mixnet" : "Fast";
-    let timer;
+    const finish = window.NymMotion?.play(view);
     function cancel() {
       close();
       if (dialog.dataset.step !== "success") nym.disconnect();
@@ -184,12 +189,12 @@ window.NymLogin = {
     const unsubscribe = nym.subscribe(state => {
       const { phase, authenticated, error, errorKind } = state;
       if (state.mode !== mode || state.awaitingCode || (phase === "offline" && !error) ||
-          (dialog.dataset.step === "success" && phase !== "connected") ||
           (dialog.dataset.step === "error" && !error)) {
         close();
         return;
       }
       if (error) {
+        window.NymMotion?.stop();
         const [heading, detail] = {
           invalid: ["Incorrect access code", "Check the spelling and order of all 24 words, then enter your code again."],
           devices: ["Couldn’t add this browser", "Check your device slots in NymVPN. If they’re full, remove an unused device and try again."],
@@ -204,23 +209,15 @@ window.NymLogin = {
         back.textContent = "Back";
         retry.focus();
       } else if (phase === "connected") {
-        if (dialog.dataset.step === "success") return;
         dialog.dataset.step = "success";
-        title.textContent = "You’re connected";
-        subtitle.textContent = `Browsing through ${name}`;
-        back.hidden = true;
-        dialog.close();
-        dialog.show();
-        timer = setTimeout(close, 1750);
+        if (finish) finish();
+        else close();
       } else {
         dialog.dataset.step = authenticated ? "routing" : "checking";
         title.textContent = authenticated ? `Connecting to ${name}` : "Checking your code";
         subtitle.textContent = authenticated ? "Signed in. Setting up your route…" : "Verifying your NymVPN account…";
       }
     });
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      unsubscribe();
-    });
+    signal.addEventListener("abort", unsubscribe);
   },
 };

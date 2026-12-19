@@ -371,7 +371,8 @@ class NymConnection {
       return;
     }
     this.#stop(this.#session);
-    if (this.#state.mode !== mode) {
+    const switched = this.#state.mode !== mode;
+    if (switched) {
       this.#countries = undefined;
     }
     const session = {};
@@ -501,7 +502,8 @@ class NymConnection {
             this.#countries = message.endpoints?.countries;
             this.#route(message.ready);
             session.address = message.ready;
-            this.#publish("connected", { endpoints: message.endpoints });
+            const change = previousExit ? "exit" : switched ? "mode" : "connect";
+            this.#publish("connected", { endpoints: message.endpoints, change });
             this.update("check");
           }
         }

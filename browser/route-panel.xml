@@ -1,4 +1,4 @@
-<panel id="nym-panel" class="cui-widget-panel panel-no-padding" type="arrow" orient="vertical"
+<panel id="nym-panel" class="cui-widget-panel panel-no-padding" type="arrow" orient="vertical" animate="false"
        role="dialog" aria-label="Nym route">
   <html:div id="nym-route-info" role="document" tabindex="0">
     <html:div id="nym-heading" role="status">
@@ -6,8 +6,16 @@
       <html:button id="nym-rotate" hidden="hidden">New exit</html:button>
     </html:div>
     <html:ol id="nym-path" hidden="hidden">
-      <html:li id="nym-start">This browser</html:li>
+      <html:li id="nym-start">
+        <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 26 96" preserveAspectRatio="none">
+          <path pathLength="1" d="M11 0 C-3 30 4 68 22 96"/>
+        </svg>
+        This browser
+      </html:li>
       <html:li>
+        <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 26 54" preserveAspectRatio="none">
+          <path pathLength="1" d="M13 0 C13 22 1 30 13 54"/>
+        </svg>
         <html:button id="nym-entry">
           <html:img alt="" id="nym-entry-flag"/>
           <html:span id="nym-entry-country"/>
@@ -15,8 +23,16 @@
           <html:span class="nym-role">Entry</html:span>
         </html:button>
       </html:li>
-      <html:li id="nym-layers">3 mix nodes<html:span id="nym-selection"/></html:li>
+      <html:li id="nym-layers">
+        <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 26 54" preserveAspectRatio="none">
+          <path pathLength="1" d="M13 0 C25 24 24 28 13 48 L13 54"/>
+        </svg>
+        3 mix nodes<html:span id="nym-selection"/>
+      </html:li>
       <html:li id="nym-last-hop">
+        <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 26 54" preserveAspectRatio="none">
+          <path pathLength="1" d="M13 0 C13 22 -5 40 13 54"/>
+        </svg>
         <html:button id="nym-exit">
           <html:img alt="" id="nym-exit-flag"/>
           <html:span id="nym-exit-country"/>
@@ -24,7 +40,12 @@
           <html:span class="nym-role">Exit</html:span>
         </html:button>
       </html:li>
-      <html:li id="nym-site"><html:bdi id="nym-destination"/></html:li>
+      <html:li id="nym-site">
+        <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 26 54" preserveAspectRatio="none">
+          <path pathLength="1" d="M13 0 C26 17 13 35 13 54"/>
+        </svg>
+        <html:bdi id="nym-destination"/>
+      </html:li>
     </html:ol>
     <html:div id="nym-notice"/>
     <html:div id="nym-error" role="alert"/>

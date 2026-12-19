@@ -64,6 +64,17 @@ nym-invalid-options =
     .label = Mixnet settings
     .description = Restore defaults to repair saved settings.
 
+nym-appearance =
+    .label = Appearance
+nym-animations =
+    .label = Animations
+    .description = Animate sign-in, new tabs and the Nym toolbar. Uses a still image with reduced motion, on slower devices or without hardware acceleration.
+nym-preview =
+    .label = Connection animation
+    .description = Preview the first connection without changing your route.
+nym-replay =
+    .label = Replay
+
 nym-updates =
     .label = Nym Browser updates
 nym-update-unsupported =
