@@ -20,3 +20,9 @@ window.addEventListener("NymState", ({ detail: { phase, mode, error, authenticat
   el("error").textContent = error || "";
   el("error").hidden = !error;
 });
+
+function pauseMotion() {
+  document.documentElement.toggleAttribute("nym-paused", document.hidden);
+}
+document.addEventListener("visibilitychange", pauseMotion);
+pauseMotion();

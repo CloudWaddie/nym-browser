@@ -65,6 +65,14 @@ with the browser, so opening a tab doesn’t fetch it from the network.
 
 <img src="docs/media/new-tab.png" alt="Nym Browser new tab with an aurora over a mountain valley, search and a simulated Mixnet connection" width="872">
 
+The first connection in a profile shows the full animation. On later
+launches, the first connection uses a short version. The route is usable
+as soon as it’s verified. **Skip** or **Esc** skips just the animation;
+**Don’t show again** turns off decorative Nym motion across windows.
+Use **Settings → Nym → Appearance** to turn animations back on or replay
+the full sequence without changing your connection. Reduced motion,
+unavailable hardware acceleration or poor frame pacing use a still image.
+
 | Mode | Route |
 | --- | --- |
 | Mixnet (defaults) | A TLS entry gateway, three mix layers and a Network Requester exit. The Nym SDK schedules fixed-size Sphinx data packets and sends cover traffic while idle. |
@@ -188,7 +196,7 @@ Run the following on Linux after building:
 ```sh
 cargo test --locked --release --manifest-path proxy/Cargo.toml --target-dir .cache/target
 python3 -m unittest discover -s tests -v
-node --experimental-vm-modules --test tests/switch.test.mjs
+node --experimental-vm-modules --test tests/*.test.mjs
 ```
 
 Set `NYM_TEST_LIVE=1` for the Python suite only if you intend to register

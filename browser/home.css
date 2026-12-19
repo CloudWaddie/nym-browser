@@ -25,7 +25,7 @@ button {
 button:hover { background: #373b3e; }
 button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
 #fallback { margin-top: 10px; }
-body:has(#start:not([hidden])) {
+body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) {
   background: #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
   padding-bottom: max(32px, 22vh);
 }
@@ -98,7 +98,7 @@ body:has(#start:not([hidden])) {
 #settings::before { mask-image: url("chrome://global/skin/icons/settings.svg"); }
 #route:hover, #settings:hover { background: #0b1a20df; color: white; }
 @media (prefers-reduced-motion: no-preference) {
-  #start:not([hidden]) > :not(#settings) { animation: nym-arrive .5s cubic-bezier(.2,.8,.2,1) backwards; }
+  :root[nym-motion] #start:not([hidden]) > :not(#settings) { animation: nym-arrive .5s cubic-bezier(.2,.8,.2,1) backwards; }
   #start:not([hidden]) #search { animation-delay: .05s; }
   #start:not([hidden]) #route { animation-delay: .1s; }
 }

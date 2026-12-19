@@ -171,6 +171,16 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   .nym-scene .nym-primary:active { transform: scale(.98); }
   #nym-signin .nym-login-body .nym-brand { animation-name: nym-lift; }
 }
+:root:not([nym-motion]) .nym-scene *,
+:root:not([nym-motion]) .nym-scene ::before,
+:root:not([nym-motion]) .nym-scene ::after {
+  animation: none !important;
+  transition: none !important;
+}
+:root:is([nym-paused], :-moz-window-inactive) .nym-scene .nym-waves::before,
+:root:is([nym-paused], :-moz-window-inactive) .nym-scene .nym-waves::after {
+  animation-play-state: paused !important;
+}
 @keyframes nym-tide {
   from { transform: translate(-9%, -4%) skewY(-8deg) scaleY(.92); }
   to { transform: translate(0, 4%) skewY(5deg) scaleY(1.1); }
@@ -185,15 +195,14 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   --light: #71ffbb;
   --halo: #22ee9230;
   --ink: #0e2421;
-  background: radial-gradient(ellipse at 50% 42%, var(--ink), #0d1314 78%);
+  z-index: 20;
+  background: linear-gradient(#05131588, #051315b8), #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
 }
 #nym-signin[data-step="error"] {
   --light: #ffbc9e;
   --halo: #ff74482e;
   --ink: #2b1c20;
-}
-#nym-signin[data-step="error"] .nym-waves {
-  filter: hue-rotate(222deg) saturate(.8);
+  background: radial-gradient(ellipse at 50% 42%, var(--ink), #0d1314 78%);
 }
 .nym-result {
   position: relative;
@@ -236,18 +245,9 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
 }
 .nym-core svg { width: 46px; }
 .nym-core path { display: none; }
-[data-step="success"] .nym-check,
 [data-step="error"][data-invalid] .nym-key,
 [data-step="error"]:not([data-invalid]) .nym-alert { display: block; }
-:is([data-step="error"], [data-step="success"]) .nym-core { background-image: none; }
-#nym-signin[data-step="success"] {
-  pointer-events: none;
-  z-index: 20;
-}
-[data-step="success"] .nym-core {
-  color: #073422;
-  background: var(--light);
-}
+[data-step="error"] .nym-core { background-image: none; }
 #nym-step {
   margin: 0 0 9px;
   font: 500 clamp(24px, 5vw, 32px)/1.2 NymSpace, sans-serif;
@@ -284,44 +284,99 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   outline: 2px solid var(--light);
   outline-offset: 3px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .nym-result { animation: nym-arrive .38s ease-out; }
-  [data-step="checking"] .nym-orbit::before,
-  [data-step="routing"] .nym-orbit::before { animation: nym-spin 1.6s linear infinite; }
-  [data-step="routing"] .nym-orbit::before { animation-duration: .85s; }
-  [data-step="checking"] .nym-core,
-  [data-step="routing"] .nym-core { animation: nym-breathe 1.6s ease-in-out infinite; }
-  [data-step="success"] .nym-core { animation: nym-pop .62s cubic-bezier(.22,.9,.3,1.38); }
-  [data-step="success"] .nym-check {
-    stroke-dasharray: 1;
-    animation: nym-tick .44s .18s ease-out backwards;
-  }
-  [data-step="success"] .nym-result::before {
-    content: "";
-    position: absolute;
-    top: 70px;
-    left: 50%;
-    width: 120px;
-    height: 120px;
-    translate: -50% -50%;
-    border-radius: 50%;
-    box-shadow: 0 0 8px var(--halo), inset 0 0 10px var(--halo);
-    animation: nym-bloom 1.4s ease-out both;
-  }
-  #nym-signin[data-step="success"] { animation: nym-release .46s 1.26s both; overflow: clip; }
-  [data-step="error"] .nym-core { animation: nym-nudge .48s ease-out; }
-  [data-step="error"] .nym-orbit::before { animation: nym-spin 16s linear infinite; }
-  [data-step="error"] #nym-retry { animation: nym-arrive .4s .08s backwards; }
+#nym-signin[data-playing] {
+  background: #061418;
+  padding: clamp(10px, 2.5vw, 30px);
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap-reverse;
+  gap: 14px;
 }
-@keyframes nym-spin { to { transform: rotate(1turn); } }
-@keyframes nym-breathe {
-  50% { transform: scale(.85); box-shadow: 0 0 0 1px var(--light), 0 0 30px 8px var(--halo), inset 0 0 36px var(--halo); }
+#nym-signin canvas:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  animation: nym-open .24s ease-out;
 }
-@keyframes nym-tick { from { stroke-dashoffset: 1; } }
-@keyframes nym-pop { from { transform: scale(.55); } }
-@keyframes nym-bloom { to { transform: scale(14); opacity: 0; } }
-@keyframes nym-release { to { opacity: 0; } }
-@keyframes nym-nudge {
-  20%, 60% { transform: translateX(-5px) rotate(-6deg); }
-  40%, 80% { transform: translateX(4px) rotate(4deg); }
+@keyframes nym-open { from { opacity: 0; } }
+#nym-signin[data-playing] .nym-orbit { display: none; }
+#nym-signin[data-playing] .nym-result, .nym-skip:not([hidden]) {
+  width: auto;
+  max-width: 100%;
+  background: #071416eb;
+  border: 1px solid #dffff322;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  margin: 0;
+  font-size: 13px;
+}
+#nym-signin[data-playing] .nym-result {
+  order: -1;
+  text-align: start;
+  padding-inline-start: 14px;
+}
+#nym-signin[data-playing] #nym-step {
+  font: 500 14px/1.4 system-ui, sans-serif;
+  letter-spacing: 0;
+  margin: 0;
+}
+#nym-signin[data-playing] #nym-detail {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#nym-signin[data-playing] #nym-cancel, #nym-signin .nym-skip button {
+  color: #e0f2ec;
+  background: transparent;
+  font: 500 13px system-ui, sans-serif;
+  min-height: 34px;
+  border-radius: 7px;
+  padding: 6px 12px;
+  margin: 0;
+}
+#nym-signin[data-playing] #nym-cancel:hover,
+#nym-signin .nym-skip button:hover { background: #ffffff18; }
+#nym-signin .nym-skip button:focus-visible { outline: 2px solid #71ffbb; }
+#nym-signin .nym-skip { margin-inline-start: auto; gap: 2px; }
+#nym-signin .nym-skip kbd {
+  margin-inline-start: 5px;
+  border: 1px solid #ffffff30;
+  border-radius: 4px;
+  font: 11px system-ui, sans-serif;
+  padding: 1px 4px;
+}
+#nym-signin .nym-skip::before {
+  content: "";
+  height: 16px;
+  border-inline-start: 1px solid #ffffff33;
+}
+#nym-signin #nym-skip { order: -1; }
+#nym-fold {
+  position: fixed;
+  z-index: 21;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(ellipse 70% 66%, black 46%, transparent 73%);
+  transform-origin: center;
+  border-radius: 8px;
+  overflow: hidden;
+}
+#nym-fold canvas { width: 100%; height: 100%; }
+#nym-fold::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, white 2%, #a6ffdcba 29%, #34ffb244 55%, transparent 76%);
+  animation: nym-bloom .48s ease-out both;
+}
+@keyframes nym-bloom {
+  0%, 100% { opacity: 0; }
+  36% { opacity: .88; }
 }

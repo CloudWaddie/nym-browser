@@ -53,7 +53,7 @@ def add_settings(files, edits, content, replace, toolkit):
   nym: {
     l10nId: "nym-pane-header",
     iconSrc: "chrome://browser/content/nym/settings.svg",
-    groupIds: ["nymConnection", "nymModes", "nymUpdates"],
+    groupIds: ["nymConnection", "nymModes", "nymAppearance", "nymUpdates"],
     module: "chrome://browser/content/nym/settings.mjs",
   },""",
         )

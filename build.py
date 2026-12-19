@@ -245,7 +245,7 @@ def overlay(app, platform):
         ).read_bytes()
         for side in ("Parent", "Child")
     }
-    for name in ("Nym.sys.mjs", "NymUpdateUI.sys.mjs"):
+    for name in ("NymMotion.sys.mjs", "Nym.sys.mjs", "NymUpdateUI.sys.mjs"):
         toolkit["modules/" + name] = (UI / name).read_bytes()
     toolkit["chrome/toolkit/skin/classic/global/icons/mullvadbrowser.png"] = files[
         BRAND + "icon64.png"
@@ -305,6 +305,7 @@ def overlay(app, platform):
         UI / "home.html"
     ).read_bytes()
     for name in (
+        "connection-worker.js",
         "toolbar.js",
         "toolbar.css",
         "home.js",

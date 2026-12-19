@@ -102,6 +102,26 @@ Preferences.addSetting({
 });
 
 Preferences.addSetting({
+  id: "nymAnimations",
+  setup(emitChange) {
+    const changed = () => emitChange();
+    Services.prefs.addObserver("nym.animations.enabled", changed);
+    return () => Services.prefs.removeObserver("nym.animations.enabled", changed);
+  },
+  get: () => Services.prefs.getBoolPref("nym.animations.enabled", true),
+  set: value => Services.prefs.setBoolPref("nym.animations.enabled", value),
+});
+
+Preferences.addSetting({ id: "nymPreview" });
+
+Preferences.addSetting({
+  id: "nymReplay",
+  deps: ["nymStatus"],
+  disabled: () => state.phase === "connecting",
+  onUserClick: () => window.browsingContext.topChromeWindow.NymMotion.replay(),
+});
+
+Preferences.addSetting({
   id: "nymUpdateStatus",
   deps: ["nymStatus"],
   getControlConfig(config) {
@@ -160,6 +180,18 @@ SettingGroupManager.registerGroups({
       control: "moz-box-item",
       items: [{ id: "nymAdvanced", control: "moz-button", slot: "actions", l10nId: "nym-advanced" }],
     }],
+  },
+  nymAppearance: {
+    l10nId: "nym-appearance",
+    items: [
+      { id: "nymAnimations", control: "moz-toggle", l10nId: "nym-animations" },
+      {
+        id: "nymPreview",
+        control: "moz-box-item",
+        l10nId: "nym-preview",
+        items: [{ id: "nymReplay", control: "moz-button", slot: "actions", l10nId: "nym-replay" }],
+      },
+    ],
   },
   nymUpdates: {
     l10nId: "nym-updates",

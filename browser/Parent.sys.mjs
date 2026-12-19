@@ -2,6 +2,7 @@ import { Nym } from "resource://gre/modules/Nym.sys.mjs";
 
 export class AboutMullvadBrowserParent extends JSWindowActorParent {
   #unsubscribe;
+  #stopMotion;
 
   receiveMessage({ name, data }) {
     const browser = this.browsingContext.top.embedderElement;
@@ -10,6 +11,11 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
       return;
     }
     if (name === "Nym:Subscribe") {
+      const chrome = this.browsingContext.topChromeWindow;
+      const motion = () => this.sendAsyncMessage("Nym:Motion", !!chrome.NymMotion?.enabled);
+      chrome.addEventListener("NymMotionChange", motion);
+      this.#stopMotion = () => chrome.removeEventListener("NymMotionChange", motion);
+      motion();
       let initial = true;
       this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error, authenticated, awaitingCode }) => {
         const win = this.browsingContext.topChromeWindow;
@@ -40,6 +46,7 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
   preloadedRemoved() {}
 
   didDestroy() {
+    this.#stopMotion?.();
     this.#unsubscribe?.();
   }
 }
