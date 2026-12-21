@@ -93,6 +93,15 @@ Preferences.addSetting({
   onUserClick: () => Nym.forgetLogin(window.browsingContext.topChromeWindow),
 });
 
+Preferences.addSetting({ id: "nymLog" });
+
+Preferences.addSetting({
+  id: "nymViewLog",
+  onUserClick() {
+    gSubDialog.open("chrome://browser/content/nym/connection-log.xhtml");
+  },
+});
+
 Preferences.addSetting({
   id: "nymMode",
   deps: ["nymStatus"],
@@ -179,6 +188,12 @@ SettingGroupManager.registerGroups({
         control: "moz-box-item",
         l10nId: "nym-saved-login",
         items: [{ id: "nymForget", control: "moz-button", slot: "actions", l10nId: "nym-forget" }],
+      },
+      {
+        id: "nymLog",
+        control: "moz-box-item",
+        l10nId: "nym-log",
+        items: [{ id: "nymViewLog", control: "moz-button", slot: "actions", l10nId: "nym-view-log" }],
       },
     ],
   },

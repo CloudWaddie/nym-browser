@@ -25,6 +25,22 @@ from mixnet import (
 CLIENT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).with_name(
     "nym-browser-proxy.exe" if sys.platform == "win32" else "nym-browser-proxy"
 )
+ERRORS = {
+    "invalid",
+    "subscription",
+    "devices",
+    "settings",
+    "bandwidth",
+    "bandwidth_storage",
+    "bandwidth_fetch",
+    "bandwidth_timeout",
+    "bandwidth_unavailable",
+    "gateway",
+    "tunnel",
+    "no_pair",
+    "no_alternative",
+    "directory",
+}
 
 
 def report(**message):
@@ -129,16 +145,20 @@ async def establish(client, path, mode, options=None):
     report(authenticated=True)
     nodes = None
     if mode == "mixnet":
-        gateways, nodes = await asyncio.gather(
-            asyncio.to_thread(directory, GATEWAYS),
-            asyncio.to_thread(directory, DIRECTORY),
-        )
-        nodes = [row["description"] for row in nodes["data"]]
+        try:
+            gateways, nodes = await asyncio.gather(
+                asyncio.to_thread(directory, GATEWAYS),
+                asyncio.to_thread(directory, DIRECTORY),
+            )
+            nodes = [row["description"] for row in nodes["data"]]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError("directory") from exc
     else:
         try:
             gateways = await asyncio.to_thread(directory, GATEWAYS)
         except (OSError, ValueError):
             gateways = []
+            report(progress="directory_missing")
     countries = {}
     eligible_exits = set()
     try:
@@ -152,15 +172,26 @@ async def establish(client, path, mode, options=None):
         raise RuntimeError("no_pair") from exc
     if selected:
         entry, provider, _ = selected
-        client.stdin.write(f"{entry} {provider}\n".encode())
-        await client.stdin.drain()
+        report(progress="selected")
+        try:
+            client.stdin.write(f"{entry} {provider}\n".encode())
+            await client.stdin.drain()
+        except ConnectionError:
+            await asyncio.wait_for(message(client), 1)
+            raise
+    else:
+        report(progress="automatic")
     route = await message(client)
+    if route.get("bandwidth") is True:
+        report(progress="setup")
+        route = await message(client)
     if not route["entry"] or not route["exit"] or route["entry"] == route["exit"]:
         raise ConnectionError
     if selected and (
         route["entry"] != entry or route["exit"] != provider.split("@")[-1]
     ):
         raise RuntimeError("no_pair")
+    report(progress="verifying")
     async with asyncio.timeout(90 if mode == "mixnet" else 45):
         while not await probe(path, client.pid):
             if client.returncode is not None:
@@ -279,7 +310,8 @@ async def main(mode, custom):
     except asyncio.CancelledError:
         pass
     except RuntimeError as error:
-        report(error=str(error))
+        code = str(error)
+        report(error=code if code in ERRORS else "unavailable")
     except (OSError, EOFError, ValueError, KeyError, IndexError, TypeError):
         report(error="unavailable")
 

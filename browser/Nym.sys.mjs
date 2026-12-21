@@ -22,6 +22,10 @@ const errors = {
   gateway: "No Mixnet route responded. Try again to choose new gateways.",
   unavailable: "The route couldn’t be verified. Browsing is blocked.",
 };
+const routeSteps = new Set(["directory_missing", "selected", "automatic", "setup", "verifying"]);
+const bandwidthFailures = new Set([
+  "bandwidth_storage", "bandwidth_fetch", "bandwidth_timeout", "bandwidth_unavailable",
+]);
 
 function updaterPath() {
   if (windows || mac) {
@@ -124,6 +128,8 @@ function saveLogin(ciphertext) {
 
 class NymConnection {
   #listeners = new Set();
+  #logListeners = new Set();
+  #log = [];
   #session = null;
   #code = "";
   #countries;
@@ -137,6 +143,31 @@ class NymConnection {
     this.#listeners.add(listener);
     listener(this.#state);
     return () => this.#listeners.delete(listener);
+  }
+
+  subscribeLog(listener) {
+    this.#logListeners.add(listener);
+    listener(this.#log.slice());
+    return () => this.#logListeners.delete(listener);
+  }
+
+  #record(event) {
+    this.#log.push(event);
+    if (this.#log.length > 64) this.#log.shift();
+    this.#notifyLog();
+  }
+
+  clearLog() {
+    this.#log.length = 0;
+    this.#notifyLog();
+  }
+
+  #notifyLog() {
+    for (const listener of this.#logListeners) {
+      try {
+        listener(this.#log.slice());
+      } catch {}
+    }
   }
 
   #publish(phase, extra = {}) {
@@ -179,6 +210,7 @@ class NymConnection {
     this.#session = null;
     this.#stop(session);
     this.#route(blocked);
+    if (session) this.#record(session.address ? "disconnected" : "cancelled");
     this.#publish("offline");
   }
 
@@ -198,7 +230,11 @@ class NymConnection {
   endSession() {
     this.#code = "";
     this.#countries = undefined;
-    this.disconnect();
+    try {
+      this.disconnect();
+    } finally {
+      this.clearLog();
+    }
   }
 
   #forget() {
@@ -379,6 +415,7 @@ class NymConnection {
     this.#session = session;
     try {
       this.#route(blocked);
+      this.#record(mode);
       let profile = "";
       try {
         const options = this.routeOptions(mode);
@@ -426,6 +463,7 @@ class NymConnection {
           }
           if (message.account) {
             if (this.#code) {
+              this.#record("checking");
               await proc.stdin.write(profile + this.#code + "\n");
               continue;
             }
@@ -470,8 +508,9 @@ class NymConnection {
             session.code = code;
             this.#publish("connecting", { mode });
             win.NymLogin?.follow?.(this, mode);
+            this.#record("checking");
             await proc.stdin.write(profile + code + "\n");
-          } else if (message.authenticated && (session.code || this.#code)) {
+          } else if (message.authenticated === true && (session.code || this.#code)) {
             let remembered = this.#state.remembered;
             if (session.password) {
               try {
@@ -491,7 +530,11 @@ class NymConnection {
             this.#code = session.code || this.#code;
             delete session.code;
             session.authenticated = true;
+            this.#record("authenticated");
+            this.#record("preparing");
             this.#publish("connecting", { mode, remembered });
+          } else if (session.authenticated && routeSteps.has(message.progress)) {
+            this.#record(message.progress);
           } else if (session.authenticated && message.countries) {
             this.#countries = message.countries;
           } else if (session.authenticated && privateRoute.test(message.ready)) {
@@ -502,14 +545,15 @@ class NymConnection {
             this.#countries = message.endpoints?.countries;
             this.#route(message.ready);
             session.address = message.ready;
+            this.#record("connected");
             const change = previousExit ? "exit" : switched ? "mode" : "connect";
             this.#publish("connected", { endpoints: message.endpoints, change });
             this.update("check");
           }
         }
       }
-    } catch (error) {
-      console.error("Nym connection failed", error.name);
+    } catch {
+      session.error = "unavailable";
     } finally {
       this.#stop(session);
       if (this.#session === session) {
@@ -519,7 +563,11 @@ class NymConnection {
         }
         this.#session = null;
         this.#route(blocked);
-        const errorKind = Object.hasOwn(errors, session.error) ? session.error : "unavailable";
+        const known = typeof session.error === "string" && Object.hasOwn(errors, session.error);
+        const bandwidth = bandwidthFailures.has(session.error);
+        const errorKind = bandwidth ? "bandwidth" : known ? session.error : "unavailable";
+        const detail = bandwidth || session.error === "directory" ? session.error : errorKind;
+        this.#record(`error-${detail}`);
         this.#publish("offline", { error: errors[errorKind], errorKind });
       }
     }

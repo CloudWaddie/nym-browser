@@ -64,6 +64,13 @@ the unlock screen. This deletes the saved copy; there’s no password reset.
 **Log out** ends the session and deletes any saved login. Neither action
 removes the device from your NymVPN account.
 
+If a connection fails, open **Settings → Nym → Connection log → View log**.
+The log shows the last 64 connection steps and results, including bandwidth
+and route checks. It uses fixed messages, not raw network or account data.
+**Copy log** copies only those lines to the system clipboard. The browser
+keeps the log in memory across retries and disconnects. **Clear log**, logging
+out or quitting removes it, but does not erase copies already on the clipboard.
+
 <p>
   <img src="docs/media/welcome.png" alt="Nym Browser welcome screen with the Log in with NymVPN button" width="49%">
   <img src="docs/media/login.png" alt="Sign-in screen with a masked example code and all 24 words counted" width="49%">

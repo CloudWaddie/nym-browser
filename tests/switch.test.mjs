@@ -170,6 +170,138 @@ async function connect({ controller, clients }, mode) {
   await tick();
 }
 
+async function openLog({ context, controller }) {
+  const messages = await readFile(new URL("../browser/settings.ftl", import.meta.url), "utf8");
+  const labels = new Map([...messages.matchAll(/^(nym-log-[\w-]+) = (.+)$/gm)].map(([, key, text]) => [key, text]));
+  const window = new EventTarget();
+  const document = new EventTarget();
+  const fields = {
+    "connection-log": { getButton: id => fields[id] },
+    extra1: {}, extra2: {}, empty: {}, history: {},
+    feedback: { removeAttribute() {} },
+    events: { replaceChildren(...nodes) { this.lines = nodes.map(node => node.textContent); } },
+  };
+  const clipboard = [];
+  context.Cc["@mozilla.org/widget/clipboardhelper;1"] = {
+    getService: () => ({ copyString: value => clipboard.push(value) }),
+  };
+  document.getElementById = id => fields[id];
+  document.createElementNS = () => ({});
+  document.l10n = {
+    setAttributes(element, id) { element.label = id; },
+    async formatValues(keys) {
+      await document.pending;
+      return keys.map(({ id }) => {
+        assert.ok(labels.has(id), `Missing localized message for ${id}`);
+        return labels.get(id);
+      });
+    },
+  };
+  Object.assign(context, { window, document, ChromeUtils: { importESModule: () => ({ Nym: controller }) } });
+  vm.runInContext(await readFile(new URL("../browser/connection-log.js", import.meta.url), "utf8"), context);
+  window.dispatchEvent(new Event("DOMContentLoaded"));
+  return {
+    fields, document, clipboard,
+    copy: () => document.dispatchEvent(new Event("dialogextra1")),
+    clear: () => document.dispatchEvent(new Event("dialogextra2")),
+  };
+}
+
+test("only fixed connection messages reach the dialog and clipboard across retries", async () => {
+  const app = await browser();
+  const { controller, clients, states, addresses } = app;
+  const log = await openLog(app);
+  const raw = "fixture private-key /home/example https://example.invalid 192.0.2.33\nstack";
+  const attempt = controller.connect("mixnet", win);
+  await tick();
+  await login(clients[0]);
+  for (const message of [
+    { progress: raw }, { progress: "__proto__" }, { progress: ["setup"] },
+    { progress: "selected", gateway: raw }, { error: "bandwidth_fetch", detail: raw },
+  ]) {
+    clients[0].send(message);
+    await tick();
+  }
+  await attempt;
+  assert.equal(states.at(-1).errorKind, "bandwidth");
+  assert.equal(addresses.at(-1), "file:///dev/null");
+  controller.disconnect();
+  assert.deepEqual(log.fields.events.lines, [
+    "Connecting to Mixnet", "Checking NymVPN access.", "NymVPN login confirmed.",
+    "Checking bandwidth and loading the gateway list.", "Selected an entry and exit.",
+    "Couldn’t fetch bandwidth credentials.",
+  ]);
+  assert.deepEqual(log.clipboard, []);
+  log.copy();
+  assert.equal(log.clipboard[0], log.fields.events.lines.join("\n"));
+  assert.equal(log.fields.feedback.label, "nym-log-copied");
+  controller.connect("fast", win);
+  await tick();
+  await login(clients[1]);
+  for (const progress of ["automatic", "setup", "verifying"]) {
+    clients[1].send({ progress, raw });
+    await tick();
+    assert.equal(addresses.at(-1), "file:///dev/null");
+  }
+  clients[1].send({
+    ready: "file:///tmp/nym-private/socks",
+    endpoints: { entry: { id: raw, country: "NZ" }, exit: { id: raw, city: raw } },
+  });
+  await tick();
+  controller.disconnect();
+  await tick();
+  assert.equal(log.clipboard.length, 1);
+  log.copy();
+  assert.equal(log.clipboard[1], log.fields.events.lines.join("\n"));
+  assert.deepEqual(log.fields.events.lines.slice(6), [
+    "Connecting to Fast", "Checking NymVPN access.", "NymVPN login confirmed.",
+    "Checking bandwidth and loading the gateway list.", "Using automatic gateway selection.",
+    "Bandwidth available. Setting up the route.", "Route established. Verifying the connection.",
+    "Connection verified. Browsing enabled.", "Disconnected. Browsing blocked.",
+  ]);
+  for (const error of [raw, "constructor", ["bandwidth_storage"], { data: raw }]) {
+    const retry = controller.connect("fast", win);
+    await tick();
+    clients.at(-1).send({ error });
+    await retry;
+    await tick();
+    assert.equal(log.fields.events.lines.at(-1), "Connection failed. Browsing blocked.");
+  }
+  log.copy();
+  assert.doesNotMatch(log.clipboard.join("\n"), /fixture|private|example|192\.0|NZ|constructor|stack|tmp/);
+  assert.ok(!states.some(state => "log" in state));
+  log.clear();
+  assert.deepEqual(log.fields.events.lines, []);
+  assert.equal(log.fields.extra1.disabled, true);
+  log.copy();
+  assert.equal(log.clipboard.length, 3);
+});
+
+test("connection log is bounded and logout invalidates even pending translations", async () => {
+  const app = await browser();
+  const { controller, quit } = app;
+  for (let i = 0; i < 12; i++) {
+    await connect(app, "mixnet");
+    controller.disconnect();
+  }
+  const log = await openLog(app);
+  await tick();
+  assert.equal(log.fields.events.lines.length, 64);
+  const gate = Promise.withResolvers();
+  log.document.pending = gate.promise;
+  await connect(app, "fast");
+  controller.logout();
+  gate.resolve();
+  await tick();
+  assert.deepEqual(log.fields.events.lines, []);
+  log.copy();
+  assert.deepEqual(log.clipboard, []);
+  await connect(app, "fast");
+  assert.ok(log.fields.events.lines.length);
+  quit();
+  assert.deepEqual(log.fields.events.lines, []);
+});
+
 test("native launchers accept only the authenticated endpoint for their platform", async () => {
   const pipe = "\\\\.\\pipe\\nym-" + "a".repeat(32);
   const socket = "file:///tmp/nym-session/socks";
