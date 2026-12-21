@@ -17,7 +17,15 @@ def add_settings(files, edits, content, replace, toolkit):
     files[content + "nym/options.js"] = (
         f"const groups = {json.dumps(groups)};\nconst countries = {json.dumps(countries)};"
     ).encode()
-    for name in ("advanced.xhtml", "advanced.js", "advanced.css", "settings.css"):
+    for name in (
+        "advanced.xhtml",
+        "advanced.js",
+        "advanced.css",
+        "settings.css",
+        "connection-log.xhtml",
+        "connection-log.js",
+        "connection-log.css",
+    ):
         files[content + "nym/" + name] = (source.parent / name).read_bytes()
     for ext in (".mjs", ".svg"):
         files[content + "nym/settings" + ext] = source.with_suffix(ext).read_bytes()

@@ -206,6 +206,19 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(
                     json.loads(proc.stdout.readline()), {"authenticated": True}
                 )
+                for stage in (
+                    "selected" if mode == "mixnet" else "automatic",
+                    "setup",
+                    "verifying",
+                ):
+                    progress = json.loads(proc.stdout.readline())
+                    if (
+                        mode == "fast"
+                        and stage == "automatic"
+                        and progress == {"progress": "directory_missing"}
+                    ):
+                        progress = json.loads(proc.stdout.readline())
+                    self.assertEqual(progress, {"progress": stage})
                 status = json.loads(proc.stdout.readline())
                 self.assertIn("ready", status)
                 path = Path(urlparse(status["ready"]).path)

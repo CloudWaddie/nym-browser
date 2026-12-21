@@ -6,6 +6,69 @@ use wiremock::{
 };
 
 #[tokio::test]
+async fn empty_storage_starts_fetch_before_reporting_bandwidth_unavailable() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(403).set_delay(Duration::from_millis(50)))
+        .mount(&server)
+        .await;
+    for mode in ["fast", "mixnet"] {
+        let dir = tempfile::tempdir().unwrap();
+        let account = Account {
+            api: VpnApiClient::new(
+                vec![format!("{}/api/", server.uri()).parse().unwrap()],
+                None,
+            )
+            .unwrap(),
+            account: VpnAccount::new(
+                nym_vpn_account::generate_mnemonic().unwrap(),
+                VpnAccountMode::Api,
+            )
+            .unwrap(),
+            device: device(dir.path()).unwrap(),
+            data: dir.path().into(),
+        };
+        let cancel = CancellationToken::new();
+        let before = server.received_requests().await.unwrap().len();
+        let result = timeout(
+            Duration::from_secs(10),
+            account.bandwidth(mode, cancel.clone()),
+        )
+        .await;
+        cancel.cancel();
+        let after = server.received_requests().await.unwrap().len();
+        assert!(after > before, "{mode} did not start a fetch");
+        assert_eq!(result.unwrap().err(), Some("bandwidth_fetch"));
+    }
+}
+
+#[test]
+fn bandwidth_failures_do_not_expose_controller_details() {
+    use super::{BandwidthControllerError as Error, bandwidth_error};
+    assert_eq!(
+        bandwidth_error(Error::TicketbookFetchFailed {
+            reason: "private upstream message".into(),
+        }),
+        "bandwidth_fetch"
+    );
+    assert_eq!(
+        bandwidth_error(Error::credential_storage_error(std::io::Error::other(
+            "private path"
+        ))),
+        "bandwidth_storage"
+    );
+    assert_eq!(
+        bandwidth_error(Error::TicketbooksUnavailable),
+        "bandwidth_unavailable"
+    );
+    assert_eq!(
+        bandwidth_error(Error::Internal("private".into())),
+        "bandwidth"
+    );
+}
+
+#[tokio::test]
 async fn subscription_required_before_device_registration() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let server = MockServer::start().await;

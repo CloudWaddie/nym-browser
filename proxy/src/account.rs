@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use bip39::Mnemonic;
 use nym_bandwidth_controller::{
     BandwidthController, TicketType, config::BandwidthControllerConfig,
-    requests::BandwidthControllerRequestSender,
+    error::BandwidthControllerError, requests::BandwidthControllerRequestSender,
 };
 use nym_credential_storage::persistent_storage::PersistentStorage;
 use nym_sdk::mixnet::ed25519::{KeyPair, PrivateKey};
@@ -20,6 +20,7 @@ use std::{
     env, fs,
     io::Write,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 use tokio::time::{sleep, timeout};
@@ -34,6 +35,16 @@ pub struct Account {
     account: VpnAccount,
     device: Device,
     data: PathBuf,
+}
+
+fn bandwidth_error(error: BandwidthControllerError) -> &'static str {
+    match error {
+        BandwidthControllerError::CredentialStorageError(_) => "bandwidth_storage",
+        BandwidthControllerError::TicketbookFetchFailed { .. }
+        | BandwidthControllerError::CredentialFetcherError(_) => "bandwidth_fetch",
+        BandwidthControllerError::TicketbooksUnavailable => "bandwidth_unavailable",
+        _ => "bandwidth",
+    }
 }
 
 fn device(data: &Path) -> Result<Device> {
@@ -136,13 +147,15 @@ impl Account {
         &self,
         mode: &str,
         cancel: CancellationToken,
-    ) -> Result<BandwidthControllerRequestSender> {
+    ) -> Result<BandwidthControllerRequestSender, &'static str> {
         let types = if mode == "fast" {
             vec![TicketType::V1WireguardEntry, TicketType::V1WireguardExit]
         } else {
             vec![TicketType::V1MixnetEntry]
         };
-        let keys = derive_ecash_keypair(Mnemonic::parse(self.account.get_mnemonic().as_str())?)?;
+        let mnemonic =
+            Mnemonic::parse(self.account.get_mnemonic().as_str()).map_err(|_| "bandwidth")?;
+        let keys = derive_ecash_keypair(mnemonic).map_err(|_| "bandwidth")?;
         let fetcher = VpnApiCredentialFetcher::new(
             self.api.clone(),
             self.account.id(),
@@ -151,17 +164,24 @@ impl Account {
             &self.data,
             cancel.child_token(),
         )
-        .await?;
-        let storage = PersistentStorage::new(self.data.join("tickets.sqlite"), None).await?;
-        let controller = BandwidthController::new(storage)
-            .with_config(BandwidthControllerConfig {
-                managed_ticket_types: types.clone(),
-                ..Default::default()
-            })
-            .with_credential_fetcher(fetcher);
+        .await
+        .map_err(|_| "bandwidth_storage")?;
+        let storage = PersistentStorage::new(self.data.join("tickets.sqlite"), None)
+            .await
+            .map_err(|_| "bandwidth_storage")?;
+        let controller = BandwidthController::new(storage).with_config(BandwidthControllerConfig {
+            managed_ticket_types: types.clone(),
+            ..Default::default()
+        });
         let sender = controller.get_request_sender();
         tokio::spawn(controller.run(ShutdownToken::new_from_tokio_token(cancel)));
-        timeout(Duration::from_secs(120), sender.wait_for_ticketbooks(types)).await??;
+        timeout(Duration::from_secs(120), async {
+            sender.set_credential_fetcher(Arc::new(fetcher)).await?;
+            sender.wait_for_ticketbooks(types).await
+        })
+        .await
+        .map_err(|_| "bandwidth_timeout")?
+        .map_err(bandwidth_error)?;
         Ok(sender)
     }
 }

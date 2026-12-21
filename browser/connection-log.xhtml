@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?csp default-src chrome:; style-src chrome: 'unsafe-inline'; ?>
+<window type="child" title="Connection log" data-l10n-id="nym-log-window"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <dialog id="connection-log" buttons="accept,extra1,extra2">
+    <linkset>
+      <html:link rel="localization" href="browser/preferences/nym.ftl"/>
+      <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
+      <html:link rel="stylesheet" href="chrome://browser/skin/preferences/preferences.css"/>
+      <html:link rel="stylesheet" href="chrome://browser/content/nym/settings.css"/>
+      <html:link rel="stylesheet" href="chrome://browser/content/nym/connection-log.css"/>
+    </linkset>
+    <script src="chrome://browser/content/nym/connection-log.js"/>
+    <html:main>
+      <html:p id="note" data-l10n-id="nym-log-note"/>
+      <html:div id="history" tabindex="0" role="region" aria-describedby="note">
+        <html:p id="empty" data-l10n-id="nym-log-empty"/>
+        <html:ol id="events"/>
+      </html:div>
+      <html:p id="feedback" role="status"/>
+    </html:main>
+  </dialog>
+</window>

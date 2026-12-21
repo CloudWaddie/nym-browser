@@ -86,7 +86,8 @@ async fn run() -> Result<()> {
     let sender = account
         .bandwidth(&mode, cancel.clone())
         .await
-        .context("bandwidth")?;
+        .map_err(anyhow::Error::msg)?;
+    println!("{}", json!({"bandwidth": true}));
     let route = async {
         if let Some(options) = profile {
             let token = nym_task::ShutdownToken::new_from_tokio_token(cancel.clone());
@@ -117,8 +118,17 @@ async fn main() {
     if let Err(error) = run().await {
         let code = error.to_string();
         let safe = match code.as_str() {
-            "invalid" | "subscription" | "devices" | "bandwidth" | "gateway" | "tunnel"
-            | "settings" => code.as_str(),
+            "invalid"
+            | "subscription"
+            | "devices"
+            | "bandwidth"
+            | "gateway"
+            | "tunnel"
+            | "settings"
+            | "bandwidth_storage"
+            | "bandwidth_fetch"
+            | "bandwidth_unavailable"
+            | "bandwidth_timeout" => code.as_str(),
             _ => "unavailable",
         };
         println!("{}", json!({"error": safe}));

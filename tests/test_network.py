@@ -279,6 +279,35 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
                 )
             probe.assert_awaited_once_with("path", 27)
 
+    async def test_failed_pair_write_preserves_queued_helper_error_only(self):
+        for mode in ("mixnet", "fast"):
+            with (
+                self.subTest(mode=mode),
+                patch("route.directory", return_value={"data": []}),
+                patch("route.pick_route", return_value=("a", "b", None)),
+                patch("route.report") as report,
+                patch("route.probe") as probe,
+            ):
+                client = Mock()
+                client.stdin.drain = AsyncMock(side_effect=ConnectionResetError())
+                client.stdout.readline = AsyncMock(
+                    side_effect=[
+                        b'{"authenticated":true}',
+                        b'{"error":"bandwidth"}',
+                        b'{"authenticated":true}',
+                        b'{"entry":"a","exit":"b"}',
+                    ]
+                )
+                with self.assertRaisesRegex(RuntimeError, "bandwidth"):
+                    await route.establish(client, "path", mode)
+                with self.assertRaises(ConnectionResetError):
+                    await route.establish(client, "path", mode)
+                probe.assert_not_awaited()
+                self.assertEqual(
+                    report.call_args_list,
+                    [call(authenticated=True), call(progress="selected")] * 2,
+                )
+
     async def test_fast_rejects_invalid_or_mixnet_options_before_login(self):
         for line in (
             b'{"route.exit_country":"sweden"}',
@@ -299,6 +328,7 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         client.stdout.readline = AsyncMock(
             side_effect=[
                 b'{"authenticated":true}',
+                b'{"bandwidth":true}',
                 b'{"entry":"a","exit":"b"}',
                 b'{"error":"subscription"}',
             ]
@@ -316,11 +346,35 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             client.stdin.write.call_args_list, [call(code), call(b"a b\n")]
         )
-        account, auth, ready = report.call_args_list
+        account, auth, selected, setup, verifying, ready = report.call_args_list
         self.assertEqual(account, call(account=True))
         self.assertEqual(auth, call(authenticated=True))
+        self.assertEqual(selected, call(progress="selected"))
+        self.assertEqual(setup, call(progress="setup"))
+        self.assertEqual(verifying, call(progress="verifying"))
         self.assertIn("ready", ready.kwargs)
         self.assertEqual(ready.kwargs["endpoints"]["countries"]["entry"], ["NL"])
+
+    async def test_supervisor_never_reports_raw_error_messages(self):
+        for code, expected in [
+            ("bandwidth_fetch", "bandwidth_fetch"),
+            ("bandwidth_storage", "bandwidth_storage"),
+            ("bandwidth_timeout", "bandwidth_timeout"),
+            ("bandwidth_unavailable", "bandwidth_unavailable"),
+            ("bandwidth\nprivate /home/fixture 192.0.2.1", "unavailable"),
+        ]:
+            with (
+                self.subTest(code=code),
+                patch.object(
+                    asyncio.get_running_loop(), "connect_read_pipe", AsyncMock()
+                ),
+                patch.object(asyncio.get_running_loop(), "add_signal_handler"),
+                patch("route.run", side_effect=RuntimeError(code)),
+                patch("route.read_windows_control", return_value=True),
+                patch("route.report") as report,
+            ):
+                await route.main("mixnet", False)
+                report.assert_called_once_with(error=expected)
 
     async def test_only_managed_listener_is_accepted(self):
         received = asyncio.get_running_loop().create_future()
