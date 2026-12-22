@@ -134,7 +134,7 @@
     refresh();
   });
   window.addEventListener("NymState", ({ detail }) => {
-    visible = detail.phase === "connected" || (detail.authenticated && detail.phase === "connecting");
+    visible = detail.phase === "connected";
     refresh();
   });
   document.addEventListener("visibilitychange", refresh);

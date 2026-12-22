@@ -245,6 +245,7 @@ export class Motion {
     });
     for (const key of ["brand", "field", "submit"]) {
       const box = origin[key];
+      if (!box.width || !box.height) continue;
       const item = key === "brand"
         ? template.querySelector(".nym-brand").cloneNode(true)
         : doc.createElementNS("http://www.w3.org/1999/xhtml", "div");

@@ -60,6 +60,9 @@ body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) {
   background: #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
   padding-bottom: max(32px, 22vh);
 }
+body:has(#home:not([hidden], .nym-scene, .nym-busy)) {
+  background: linear-gradient(#05131588, #051315b8), #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
+}
 #start { width: min(100%, 560px); }
 :root[nym-motion]:not([nym-paused], :-moz-window-inactive) #home.nym-busy:not(.nym-scene) .nym-waves {
   position: fixed;
@@ -181,6 +184,8 @@ body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) {
   #start:not([hidden]) #route { animation-delay: .1s; }
 }
 @media (max-height: 440px) {
+  body:has(#home:not([hidden], .nym-busy)) { padding-block: 14px; }
+  #home:not(.nym-busy) :is(.nym-brand, p) { margin-bottom: 16px; }
   body:has(#start:not([hidden])) { padding-block: 42px 16px; }
   #start .nym-brand { margin-bottom: 18px; }
 }

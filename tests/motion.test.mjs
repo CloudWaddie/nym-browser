@@ -356,6 +356,8 @@ test("verified arrivals share sky phase; hidden tabs stop and never replay an ex
   assert.equal(page.layers[0].animations[0].delay, -11000);
   const busy = { ...ready, phase: "connecting" };
   motion.update(busy, ready);
+  page.send("NymState", busy);
+  assert.equal(page.layers.length, 0);
   motion.update({ ...busy, phase: "offline", error: "No exit" }, busy);
   assert.equal(motion.scene.strike, "entry");
   motion.update({ ...ready, change: "exit" }, busy);
