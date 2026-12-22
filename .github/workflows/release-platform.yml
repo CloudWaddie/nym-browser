@@ -5,6 +5,9 @@ on:
       platform:
         type: string
         required: true
+    secrets:
+      NYM_RELEASE_KEY:
+        required: true
 
 permissions:
   contents: read
@@ -56,6 +59,14 @@ jobs:
           SIGNING_KEY: ${{ secrets.NYM_RELEASE_KEY }}
           FINGERPRINT: ${{ vars.NYM_RELEASE_KEY_SHA256 }}
         run: |
+          if [[ -z "$SIGNING_KEY" ]]; then
+            echo "::error::NYM_RELEASE_KEY is missing. Check the release environment and workflow secret mapping."
+            exit 1
+          fi
+          if [[ -z "$FINGERPRINT" ]]; then
+            echo "::error::NYM_RELEASE_KEY_SHA256 is missing from the release environment."
+            exit 1
+          fi
           umask 077
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
