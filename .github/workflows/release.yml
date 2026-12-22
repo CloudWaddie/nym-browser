@@ -7,7 +7,7 @@ on:
         type: string
         required: true
       publish:
-        description: Sign with the release key and publish as Latest
+        description: Publish approved platforms as a prerelease, then mark the complete set Latest
         type: boolean
         default: false
 
@@ -39,6 +39,7 @@ jobs:
             exit 1
           fi
   build:
+    if: '!inputs.publish'
     needs: validate
     uses: ./.github/workflows/verify.yml
 
@@ -67,68 +68,13 @@ jobs:
 
   publish:
     if: inputs.publish && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: build
-    environment: release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x86_64, linux-aarch64, windows-x86_64, macos-x86_64, macos-aarch64]
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          sparse-checkout: updates
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: unsigned-*
-          path: builds
-          merge-multiple: true
-          digest-mismatch: error
-      - name: Verify the tested commit and check existing releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
-          if [[ "$head" != "$GITHUB_SHA" ]]; then
-            echo "::error::The default branch has changed. Start a new release run."
-            exit 1
-          fi
-          gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' > tags
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | {tag_name,draft,prerelease}' > releases.jsonl
-          jq -r '"refs/tags/" + .tag_name' releases.jsonl >> tags
-          while read -r ref; do
-            if [[ "$ref" =~ ^refs/tags/v([1-9][0-9]{0,15})$ ]] && (( BASH_REMATCH[1] >= VERSION )); then
-              echo "::error::Choose a version newer than ${ref#refs/tags/}."
-              exit 1
-            fi
-          done < tags
-          if jq -se 'any(.[]; .draft == false and .prerelease == false)' releases.jsonl >/dev/null; then
-            gh release download --pattern manifest.json --pattern manifest.json.sig --dir previous
-          fi
-      - name: Sign the verified desktop bundles
-        env:
-          SIGNING_KEY: ${{ secrets.NYM_RELEASE_KEY }}
-          FINGERPRINT: ${{ vars.NYM_RELEASE_KEY_SHA256 }}
-        run: |
-          set -o pipefail
-          umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$SIGNING_KEY" > "$key"
-          unset SIGNING_KEY
-          actual=$(openssl pkey -in "$key" -passin pass: -pubout -outform DER | sha256sum | cut -d' ' -f1)
-          if [[ "$actual" != "$FINGERPRINT" ]]; then
-            echo "::error::The signing key does not match NYM_RELEASE_KEY_SHA256."
-            exit 1
-          fi
-          args=()
-          if [[ -d previous ]]; then args+=(--previous previous); fi
-          python3 -m updates.release_set --version "$VERSION" --key "$key" "${args[@]}"
-      - name: Publish the complete release at the tested commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --latest \
-            --title "Nym Browser $VERSION" --generate-notes \
-            --notes "Windows, macOS and Linux. [Verify the download before installing]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/updates.md#first-installation)." \
-            release/*
+    uses: ./.github/workflows/release-platform.yml
+    with:
+      platform: ${{ matrix.platform }}
