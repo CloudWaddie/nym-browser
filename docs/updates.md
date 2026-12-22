@@ -9,7 +9,8 @@ is no stock browser update path, key override or unsigned update option.
 
 Open **Actions → Build and release Nym Browser → Run workflow** on `main`.
 Enter a new positive integer version (`1` for the first release). Leave
-**Sign with the release key and publish as Latest** unchecked for a dry run.
+**Publish approved platforms as a prerelease, then mark the complete set Latest**
+unchecked for a dry run.
 This builds and tests all five targets on native runners, rehearses signing
 with a temporary key and saves `unsigned-<platform>` artifacts for three
 days. No tag or release is created.
@@ -22,8 +23,10 @@ your first release. Actions signing trusts the protected job and its runner
 with the private key. Do not upload an existing offline key to GitHub.
 
 1. Create a `release` environment under **Settings → Environments**. Restrict
-   deployments to `main` and require a trusted reviewer. Protect changes to
-   `main`, especially `.github/` and `updates/`.
+   deployments to `main` and require CloudWaddie as reviewer. Protect changes
+   to `main`, especially `.github/` and `updates/`. Incremental uploads require
+   mutable GitHub releases; a published immutable prerelease cannot accept
+   more assets.
 2. On a trusted machine outside the checkout, create a dedicated Ed25519 key
    in a new private directory. Back it up securely. Set the environment secret
    `NYM_RELEASE_KEY` to the unencrypted PEM and the environment variable
@@ -44,17 +47,33 @@ with the private key. Do not upload an existing offline key to GitHub.
 
 ### Publish
 
-Run the workflow with publishing checked and review the tested commit before
-approving the `release` job. A fresh runner checks the bundle digest, branch
-head, existing tags and releases, and key fingerprint. If a stable release
-exists, its signed manifest must verify under the same key and have a lower
-version. The job creates `vN` at the tested commit, uploads an archive,
-manifest and signature per platform and marks the release **Latest**. No version is published on
-push or merge.
+Run the workflow with publishing checked. Each platform that passes its native
+checks independently requests approval for the protected `release` environment.
+Review the tested commit and platform before approving. **Allow for up to five
+approvals**, plus any retries. A queued macOS build does not hold up Linux or
+Windows. Only the protected upload jobs queue behind one another, so simultaneous
+finishes cannot replace a pending upload or race to create the tag.
 
-If publishing is interrupted, inspect GitHub Releases for an incomplete
-draft. Do not publish partial assets, reuse a signed number for a different
-build, or replace an existing tag. Use a higher version for the next run.
+A fresh Ubuntu runner downloads that job's artifact by ID, checks its digest,
+the default branch head, existing tags and releases, and the key fingerprint.
+If a stable release exists, its signed manifest must verify under the same key
+and have a lower version. The first approved signer creates `vN` at the tested
+commit as a public **in progress** prerelease. Each signer adds only its own
+archive, manifest and signature. Wait for all three before verifying a download.
+**Latest** and automatic updates stay on the previous stable version. The last
+signer checks the exact set of 15 uploaded files, all five signed manifests and
+the sizes and SHA-256 digests reported by GitHub before promoting that same
+release. No extra approval is needed for promotion. Pushes and merges never
+publish.
+
+If a target fails, the other downloads remain available as a prerelease. Use
+**Re-run failed jobs** on the original run while artifacts are retained and
+`main` still points at the same commit. A retry can add missing files, but
+never overwrites an existing download. A different run, changed build, moved
+tag or branch, conflicting upload, or newer release requires investigation
+and a higher version. Do not manually promote a partial release or recycle its
+number. Publishing runs are serialized; finish or cancel an abandoned run
+before starting the next one.
 
 ## Offline signing
 
@@ -167,6 +186,9 @@ outside the bundle. Allow space for both a compressed and extracted copy.
   automatically. It uses only that route's private Unix SOCKS socket, with
   remote DNS and HTTPS-only redirects. It gets the manifest and signature from
   `https://github.com/CloudWaddie/nym-browser/releases/latest/download/`.
+  A manually installed in-progress Linux build recognizes its previous signed
+  stable version as normal during checks, never as a downgrade to install.
+  Once Latest catches up, that exception is removed.
   The exit may observe the destination, timing and traffic volume. Downloads
   use Nym bandwidth. A failed check never falls back to a direct connection.
 * While connected, the browser checks every six hours, or after 15 minutes

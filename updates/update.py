@@ -21,6 +21,7 @@ BASE = "https://github.com/CloudWaddie/nym-browser/releases/latest/download/"
 LEGACY_PLATFORM = "linux-x86_64"
 LINUX_PLATFORMS = (LEGACY_PLATFORM, "linux-aarch64")
 RELEASE = "release.json"
+PREVIOUS = ".nym-previous-stable"
 PENDING = ".nym-update"
 DOWNLOAD = ".nym-download"
 MAX_SIZE = 1024**3
@@ -245,8 +246,17 @@ def update(root, action, uri=None):
         try:
             fetch(proxy, download / manifest, 4096)
             fetch(proxy, download / signature, 64)
-            data = verified_manifest(download, release, platform)
+            previous = root / PREVIOUS
+            floor = release
+            if action == "check" and previous.is_file():
+                floor = {**release, "version": int(previous.read_text())}
+            data = verified_manifest(download, floor, platform)
             version = data["version"]
+            if version < release["version"]:
+                if version != floor["version"]:
+                    raise ValueError("Unexpected older release")
+                return {"status": "current", "version": release["version"]}
+            previous.unlink(missing_ok=True)
             if version == release["version"]:
                 return {"status": "current", "version": version}
             if action != "stage":

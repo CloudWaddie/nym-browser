@@ -1,4 +1,5 @@
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -110,6 +111,8 @@ def clean_member(member):
         raise ValueError(f"Cannot package hard links or special files: {member.name}")
     member.uid = member.gid = 0
     member.uname = member.gname = ""
+    if member.isdir() or member.issym():
+        member.mtime = 0
     member.mode = 0o755 if member.isdir() or member.mode & 0o111 else 0o644
     return member
 
@@ -123,7 +126,10 @@ def write_archive(target, bundle, platform, release):
             for path in sorted(bundle.rglob("*")):
                 archive.write(path, Path("nym-browser") / path.relative_to(bundle))
         return
-    with tarfile.open(target, "w:gz") as archive:
+    with (
+        gzip.GzipFile(target, "wb", mtime=0) as stream,
+        tarfile.open(fileobj=stream, mode="w") as archive,
+    ):
         archive.add(bundle, arcname="nym-browser", filter=clean_member)
         if platform in update.LINUX_PLATFORMS:
             marker = tarfile.TarInfo(f"nym-browser/{update.RELEASE}")
@@ -132,7 +138,16 @@ def write_archive(target, bundle, platform, release):
             archive.addfile(marker, io.BytesIO(contents))
 
 
-def package(bundle, key, version, output, previous=None, platform=update.PLATFORM):
+def package(
+    bundle,
+    key,
+    version,
+    output,
+    previous=None,
+    platform=update.PLATFORM,
+    *,
+    expected_digest=None,
+):
     if not update.valid_version(version):
         raise ValueError("Expected a positive, JS-safe integer release version")
     bundle = bundle.resolve()
@@ -170,6 +185,8 @@ def package(bundle, key, version, output, previous=None, platform=update.PLATFOR
         raise ValueError("Archive exceeds the updater size limit")
     with target.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if expected_digest is not None and digest != expected_digest:
+        raise ValueError("Refusing to sign different bytes for an existing download")
     manifest = output / name
     manifest.write_text(
         json.dumps(
