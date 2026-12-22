@@ -11,6 +11,9 @@ const fastPref = "nym.fast.countries";
 const checkInterval = 6 * 60 * 60 * 1000;
 const retryInterval = 15 * 60 * 1000;
 const errors = {
+  login_start: "Couldn’t start the Nym helper. Check that the browser is fully extracted.",
+  login_reply: "The Nym helper started but didn’t respond correctly. Check the installation and try again.",
+  login_form: "Couldn’t open the sign-in form. Restart Nym Browser and try again.",
   settings: "Check your advanced Mixnet settings or restore the defaults.",
   no_pair: "No two available gateways match your settings. Try another country or identity.",
   no_alternative: "No other exit matches your settings. Change countries or reconnect to allow the previous exit.",
@@ -65,6 +68,12 @@ function helper(name) {
     return `${bin.parent.path}/Resources/network/nym-route/${name}`;
   }
   return `${bin.path}/network/${name}`;
+}
+
+async function discardStderr(pipe) {
+  try {
+    while ((await pipe.read()).byteLength) {}
+  } catch {}
 }
 
 const updater = updaterPath();
@@ -453,6 +462,7 @@ class NymConnection {
     }
     const session = {};
     this.#session = session;
+    let failure = "unavailable";
     try {
       this.#route(blocked);
       this.#record(mode);
@@ -479,15 +489,20 @@ class NymConnection {
       this.#publish("connecting", { mode, awaitingCode: !this.#code });
       const origin = win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal;
       const options = profile ? ["--settings", mode] : [mode];
+      failure = "login_start";
       const proc = await Subprocess.call({
         command: windows || mac ? helper("nym-route") : "/usr/bin/python3",
         arguments: windows || mac ? options : ["-E", "-s", helper("route.py"), ...options],
+        stderr: windows ? "pipe" : "ignore",
       });
       session.proc = proc;
+      if (windows) discardStderr(proc.stderr);
+      failure = "login_reply";
       let pending = "";
       while (session === this.#session) {
         const chunk = await proc.stdout.readString();
         if (!chunk) {
+          session.error = failure;
           break;
         }
         const lines = (pending + chunk).split("\n");
@@ -498,10 +513,11 @@ class NymConnection {
           }
           const message = JSON.parse(line);
           if (message.error) {
-            session.error = message.error;
+            session.error = failure === "login_reply" && !this.#code ? failure : message.error;
             return;
           }
           if (message.account) {
+            failure = "unavailable";
             if (this.#code) {
               this.#record("checking");
               await proc.stdin.write(profile + this.#code + "\n");
@@ -513,6 +529,7 @@ class NymConnection {
               return;
             }
             let phrase;
+            failure = "login_form";
             if (win.NymLogin) {
               session.login = win.NymLogin.request({
                 unlock: this.#state.remembered ? password => unlockLogin(session, password) : null,
@@ -531,6 +548,7 @@ class NymConnection {
               );
               phrase = accepted ? result.value : null;
             }
+            failure = "unavailable";
             if (session !== this.#session) {
               return;
             }
@@ -603,7 +621,7 @@ class NymConnection {
         }
       }
     } catch {
-      session.error = "unavailable";
+      session.error = failure;
     } finally {
       this.#stop(session);
       if (this.#session === session) {

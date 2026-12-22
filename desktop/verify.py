@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
+from build import CONTENT, repack
 from desktop.package import ROOT, host
 
 
@@ -33,11 +34,31 @@ def check_route(command):
                     proc.kill()
 
 
+def check_sign_in(app, launch, directory, env):
+    script = (ROOT / "desktop/check-sign-in.js").read_text(encoding="utf-8")
+    repack(
+        app / "browser/omni.ja",
+        {},
+        {CONTENT + "nym/toolbar.js": lambda source: source + "\n" + script},
+    )
+    subprocess.run(
+        [launch, "-headless", "-purgecaches", "about:home"],
+        env=env,
+        timeout=90,
+        check=True,
+    )
+    root = "NymBrowser" if sys.platform == "win32" else "nym-browser"
+    result = (directory / root / "profile" / "sign-in-test.txt").read_text()
+    if result != "opened":
+        raise RuntimeError(f"Browser failed to open the sign-in form: {result}")
+    print("Verified the browser opens the sign-in form through the packaged helper")
+
+
 def verify(directory):
     target = host()
     if target != os.environ.get("NYM_TARGET", target):
         raise RuntimeError(f"Unexpected build host {target}")
-    bundle = directory / "nym-browser"
+    bundle = directory / "Nym Browser"
     shutil.copytree(ROOT / "dist/nym-browser", bundle, symlinks=True)
     app = bundle / "Browser"
     if sys.platform == "darwin":
@@ -67,14 +88,15 @@ def verify(directory):
     assert json.loads(result) == {"error": None}
     check_route(route)
     image = directory / "home.png"
+    env = {
+        **os.environ,
+        "XDG_DATA_HOME": str(directory),
+        "LOCALAPPDATA": str(directory),
+        "HOME": str(directory),
+    }
     subprocess.run(
         [launch, "-headless", "-screenshot", image, "about:home"],
-        env={
-            **os.environ,
-            "XDG_DATA_HOME": str(directory),
-            "LOCALAPPDATA": str(directory),
-            "HOME": str(directory),
-        },
+        env=env,
         timeout=90,
         check=True,
     )
@@ -91,6 +113,8 @@ def verify(directory):
         assert app_id != engine_id, (
             "Each Nym build needs its own Gecko startup cache key"
         )
+    if sys.platform in ("win32", "linux"):
+        check_sign_in(app, launch, directory, env)
     print(
         f"{target}: verified the launcher, login page, locked proxy and both login gates"
     )
