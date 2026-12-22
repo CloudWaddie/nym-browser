@@ -17,8 +17,9 @@ window.NymLogin = {
     }
     function fit() {
       const rect = viewport.getBoundingClientRect();
-      const right = window.innerWidth - rect.right;
-      const bottom = window.innerHeight - rect.bottom;
+      const bounds = document.getElementById("main-window").getBoundingClientRect();
+      const right = bounds.right - rect.right;
+      const bottom = bounds.bottom - rect.bottom;
       dialog.style.inset = `${rect.top}px ${right}px ${bottom}px ${rect.left}px`;
     }
     const progress = { onLocationChange: close };

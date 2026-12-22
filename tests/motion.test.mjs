@@ -9,6 +9,39 @@ const wallpaper = await readFile(new URL("../browser/sky.js", import.meta.url), 
 const enabled = "nym.animations.enabled";
 const seen = "nym.animations.hasConnected";
 
+test("dialog insets track the tab area without rounding fractional display pixels", async () => {
+  const login = await readFile(new URL("../browser/login.js", import.meta.url), "utf8");
+  const window = new EventTarget();
+  const dialog = Object.assign(new EventTarget(), { style: {}, close() {}, remove() {} });
+  const bounds = { right: 510.75, bottom: 469.25 };
+  const tab = { left: 0, top: 85, ...bounds };
+  const document = {
+    body: { append() {} },
+    getElementById: id => ({
+      content: { firstElementChild: { cloneNode: () => dialog } },
+      getBoundingClientRect: () => id === "main-window" ? bounds : tab,
+    }),
+  };
+  let resize;
+  vm.runInNewContext(login, {
+    window, document, AbortController,
+    gBrowser: { addProgressListener() {}, removeProgressListener() {} },
+    ResizeObserver: class {
+      constructor(fit) { resize = fit; }
+      observe() {}
+      disconnect() { resize = null; }
+    },
+  });
+  const progress = window.NymLogin.open("nym-progress-template", null, false);
+  assert.equal(dialog.style.inset, "85px 0px 0px 0px");
+  bounds.right = 1080.5;
+  Object.assign(tab, { left: 20, top: 95, right: 1020.5, bottom: 449.25 });
+  resize();
+  assert.equal(dialog.style.inset, "95px 60px 20px 20px");
+  progress.close();
+  assert.equal(resize, null);
+});
+
 function view() {
   const events = new AbortController();
   const elements = new Map();
