@@ -41,23 +41,29 @@ def version_number(version):
     return tuple(map(int, version.split(".")))
 
 
-def latest():
-    release = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))
-    if release["draft"] is not False or release["prerelease"] is not False:
-        raise ValueError("Expected a published stable release")
-    version = release["tag_name"]
+def release_urls(version):
     version_number(version)
     names = {
         key: f"mullvad-browser-{platform}-{version}.{extension}"
         for key, (platform, extension) in ENGINES.items()
     }
     names["checksums"] = "sha256sums-signed-build.txt"
-    assets = {asset["name"] for asset in release["assets"]}
-    for name in names.values():
-        if not {name, name + ".asc"} <= assets:
-            raise ValueError(f"Missing {name} or signature")
     base = f"https://github.com/{REPO}/releases/download/{version}"
-    return version, {key: f"{base}/{name}" for key, name in names.items()}
+    return {key: f"{base}/{name}" for key, name in names.items()}
+
+
+def latest():
+    release = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))
+    if release["draft"] is not False or release["prerelease"] is not False:
+        raise ValueError("Expected a published stable release")
+    version = release["tag_name"]
+    urls = release_urls(version)
+    assets = [asset["name"] for asset in release["assets"]]
+    for url in urls.values():
+        name = url.rsplit("/", 1)[1]
+        if assets.count(name) != 1 or assets.count(name + ".asc") != 1:
+            raise ValueError(f"Missing or ambiguous {name} or signature")
+    return version, urls
 
 
 def peeled(repo, pattern):
@@ -160,16 +166,26 @@ def download_signed(url, directory):
     return archive
 
 
+def signed_checksums(path):
+    sums = {}
+    for line in path.read_text().splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
+        if not match or match[2] in sums:
+            raise ValueError("Malformed or duplicate signed checksum")
+        sums[match[2]] = match[1]
+    return sums
+
+
 def engine_pins(urls, browser):
     engines = {}
     with TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        sums = download_signed(urls["checksums"], directory).read_text().splitlines()
+        sums = signed_checksums(download_signed(urls["checksums"], directory))
         for key, (platform, extension) in ENGINES.items():
             archive = download_signed(urls[key], directory)
             with archive.open("rb") as file:
                 digest = hashlib.file_digest(file, "sha256").hexdigest()
-            if f"{digest}  {archive.name}" not in sums:
+            if sums.get(archive.name) != digest:
                 raise ValueError(f"Wrong signed checksum for {archive.name}")
             if extension == "tar.xz":
                 verify_bundle(archive, browser, platform)
