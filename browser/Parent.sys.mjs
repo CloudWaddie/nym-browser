@@ -20,14 +20,16 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
       this.#stopMotion = () => chrome.removeEventListener("NymMotionChange", motion);
       motion();
       let initial = true;
-      this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error, authenticated, awaitingCode, remembered }) => {
+      this.#unsubscribe ??= Nym.subscribe(({ phase, mode, error, authenticated, awaitingCode, remembered, status }) => {
         const win = this.browsingContext.topChromeWindow;
         if (initial && phase === "connected" && browser === win?.gBrowser?.selectedBrowser &&
             win.document.hasFocus() && !win.gURLBar.focused) {
           win.gURLBar.focus();
         }
         initial = false;
-        this.sendAsyncMessage("Nym:State", { phase, mode, error, authenticated, awaitingCode, remembered });
+        this.sendAsyncMessage("Nym:State", {
+          phase, mode, error, authenticated, awaitingCode, remembered, status, elapsed: Nym.connectingSeconds,
+        });
       });
       return;
     }

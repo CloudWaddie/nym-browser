@@ -49,7 +49,7 @@
     </html:ol>
     <html:div id="nym-notice"/>
     <html:div id="nym-error" role="alert"/>
-    <html:button id="nym-show-log" hidden="hidden">View connection log</html:button>
+    <html:button id="nym-show-log" title="View connection log" hidden="hidden">View log</html:button>
     <html:div id="nym-live-log"/>
     <html:div id="nym-actions">
       <html:button id="nym-settings">Nym Settings</html:button>

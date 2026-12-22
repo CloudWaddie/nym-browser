@@ -224,7 +224,7 @@ window.addEventListener("load", () => {
     }
     panel.toggleAttribute("data-rotating", !!rotating);
     const name = mode === "mixnet" ? "Mixnet" : "Fast";
-    const status = online ? "Connected" : busy ? "Connecting…" : "Offline";
+    const status = online ? "Connected" : busy ? state.status || "Logging in…" : "Offline";
     el("controls").setAttribute("phase", phase);
     el("modes").hidden = !authenticated;
     for (const value of modes) {
@@ -235,7 +235,7 @@ window.addEventListener("load", () => {
     icon.setAttribute("tooltiptext", `Nym route · ${status}`);
     const mixed = mode === "mixnet" && !mixnet?.direct;
     el("status").textContent = rotating ? "Browsing paused" : online ? `${name} route` :
-      busy ? `Connecting to ${name}…` : authenticated ? `${name} is offline` : "Nym is offline";
+      busy ? status : authenticated ? `${name} is offline` : "Nym is offline";
     el("rotate").hidden = !online && !rotating;
     el("rotate").disabled = !endpoints?.canRotate;
     el("rotate").title = endpoints?.canRotate

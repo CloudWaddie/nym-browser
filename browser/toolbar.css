@@ -50,6 +50,14 @@
   color: #0b1c12;
   cursor: default;
 }
+@media (max-width: 770px) {
+  #nym-controls { flex-shrink: 0; }
+  #nav-bar:has(#nym-modes:not([hidden])) #urlbar-container {
+    flex-shrink: 1;
+    min-width: 140px;
+  }
+  #nym-modes button { padding-inline: 6px; }
+}
 
 #nym-panel {
   --panel-background: #1a2021;
@@ -270,7 +278,7 @@
 #nym-error { color: #ffb1a9; }
 #nym-panel #nym-show-log {
   margin: 0 10px 10px;
-  color: var(--nym-accent);
+  color: var(--nym-muted);
 }
 #nym-panel:has(#nym-log-frame) {
   & #nym-route-info { width: clamp(330px, 32vw, 480px); }

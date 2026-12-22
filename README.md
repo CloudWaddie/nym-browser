@@ -64,7 +64,9 @@ the unlock screen. This deletes the saved copy; there’s no password reset.
 **Log out** ends the session and deletes any saved login. Neither action
 removes the device from your NymVPN account.
 
-Select **View connection log** while connecting, on the waiting page or
+While connecting, the status shows what the browser is doing. After ten
+seconds, it also shows the time elapsed since the attempt began.
+Select **View log** while connecting, on the waiting page or
 in the route panel. The same log is in **Settings → Nym → Connection log →
 View log**. It shows the last 64 events, including bandwidth, gateway,
 SOCKS and verification steps. Times are relative to the attempt, not clock

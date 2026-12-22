@@ -4,6 +4,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../browser/Nym.sys.mjs", import.meta.url), "utf8");
+const elapsed = await readFile(new URL("../browser/elapsed.js", import.meta.url), "utf8");
 const win = { document: { hasFocus: () => true }, gBrowser: { selectedBrowser: { browsingContext: {} } } };
 
 async function browser({ signed = false, os = "Linux", profile = {} } = {}) {
@@ -806,6 +807,93 @@ test("cancel, disconnect and navigation discard pending login input", async () =
   }
 });
 
+test("connecting reports only forward milestones, independent of directory work and the log", async () => {
+  for (const mode of ["mixnet", "fast"]) {
+    const { controller, clients, context, states, addresses } = await browser();
+    controller.connect(mode, win);
+    await tick();
+    assert.equal(controller.connectingSeconds, null);
+    context.time = 30000;
+    await login(clients[0]);
+    const send = async message => {
+      clients[0].send(message);
+      await tick();
+    };
+    for (const progress of ["bandwidth_waiting", "directory_ready", "route_selecting", "selected"]) {
+      await send({ progress });
+    }
+    context.time += 18000;
+    controller.clearLog();
+    let current;
+    const stop = controller.subscribe(state => { current = state.status; });
+    assert.equal(current, "Getting your access pass…");
+    assert.equal(controller.connectingSeconds, 18);
+    for (const progress of ["setup", "directory_pending", "setup", "bandwidth_waiting", "verifying",
+      "setup", "verifying", "directory_ready", "probe_passed"]) {
+      await send({ progress });
+    }
+    assert.deepEqual(states.map(state => state.status).filter(Boolean), [
+      "Checking your account…", "Getting your access pass…",
+      `Connecting to ${mode === "mixnet" ? "Mixnet" : "Fast"}…`, "Checking the connection…",
+    ]);
+    assert.equal(addresses.at(-1), "file:///dev/null");
+    await send({ ready: "file:///tmp/nym-verified/socks" });
+    assert.equal(current, undefined);
+    assert.equal(controller.connectingSeconds, null);
+    controller.connect(mode === "mixnet" ? "fast" : "mixnet", win);
+    await tick();
+    assert.equal(current, "Checking your account…");
+    assert.equal(controller.connectingSeconds, 0);
+    await login(clients[1]);
+    clients[1].send({ error: "bandwidth_timeout" });
+    await tick();
+    assert.equal(current, undefined);
+    assert.equal(controller.connectingSeconds, null);
+    controller.connect(mode, win);
+    await tick();
+    assert.equal(current, "Checking your account…");
+    controller.disconnect();
+    assert.equal(controller.connectingSeconds, null);
+    stop();
+  }
+});
+
+test("elapsed hint appears only for long waits and stops when hidden, reset or dismissed", () => {
+  const window = {}, element = {}, document = new EventTarget();
+  const events = new AbortController();
+  let now = 0, timer;
+  vm.runInNewContext(elapsed, {
+    window, document, performance: { now: () => now },
+    setTimeout(fn, delay) { return timer = { fn, delay }; },
+    clearTimeout(handle) { if (handle === timer) timer = null; },
+  });
+  const show = window.NymElapsed(element, events.signal);
+  show(0);
+  assert.equal(element.textContent, "");
+  assert.equal(timer.delay, 10000);
+  now = 10000;
+  timer.fn();
+  assert.equal(element.textContent, "10s");
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(timer, null);
+  now = 18500;
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(element.textContent, "18s");
+  assert.equal(timer.delay, 500);
+  show(null);
+  assert.equal(timer, null);
+  assert.equal(element.textContent, "");
+  show(21);
+  assert.equal(element.textContent, "21s");
+  show(0);
+  assert.equal(element.textContent, "");
+  events.abort();
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(timer, null);
+});
+
 test("onboarding waits for a verified route and dismisses success on disconnect", async () => {
   const { controller, clients, context, states } = await browser();
   const { window, resolve } = loginWindow();
@@ -815,7 +903,8 @@ test("onboarding waits for a verified route and dismisses success on disconnect"
     dataset: {}, querySelector: () => field, close() {}, show() {},
   };
   const request = window.NymLogin.request;
-  Object.assign(context, { window, setTimeout, clearTimeout });
+  Object.assign(context, { window, document: new EventTarget(), performance, setTimeout, clearTimeout });
+  vm.runInContext(elapsed, context);
   vm.runInContext(await readFile(new URL("../browser/login.js", import.meta.url), "utf8"), context);
   window.NymLogin.request = request;
   window.NymLogin.open = () => ({ dialog, signal: events.signal, close: () => events.abort() });
@@ -881,19 +970,19 @@ test("leaving login progress dismisses the view without disconnecting other tabs
       dataset: {}, style: {}, querySelector: () => new EventTarget(),
       showModal() {}, close() {}, remove() {},
     });
-    const document = {
+    const document = Object.assign(new EventTarget(), {
       body: { append() {} },
       getElementById: () => ({
         content: { firstElementChild: { cloneNode: () => dialog } },
         getBoundingClientRect: () => ({}),
       }),
-    };
+    });
     let listener, disconnected = false, unsubscribed = false;
     const gBrowser = {
       addProgressListener(value) { listener = value; },
       removeProgressListener() { listener = null; },
     };
-    vm.runInNewContext(login, {
+    vm.runInNewContext(elapsed + login, {
       window, document, gBrowser, AbortController, clearTimeout,
       ResizeObserver: class { observe() {} disconnect() {} },
     });

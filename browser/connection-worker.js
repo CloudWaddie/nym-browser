@@ -50,7 +50,7 @@ void main() {
     float v = dot(d,d);
     light += star*(.072*spot(v,122.) + .41*spot(v,39.) + 1.14*(.22*spot(v,r*4.) + .78*spot(v,r*1.65) + 4.6*spot(v,r)));
   }
-  gl_FragColor = vec4(light/5.);
+  gl_FragColor = vec4(1., 8., 0., 0.) * (light/5.);
 }`;
 
 const surface = `
@@ -111,7 +111,7 @@ varying float light;
 void main() {
   vec2 d = gl_PointCoord*2. - 1.;
   float k = max(0., 1. - dot(d,d));
-  gl_FragColor = vec4(light*k*k*k*k/5.);
+  gl_FragColor = vec4(1., 8., 0., 0.) * (light*k*k*k*k/5.);
 }`;
 
 const develop = `
@@ -134,7 +134,8 @@ void main() {
     light = f*(5.7*exp(-d*d*.205) + .32*bell(d*.14) + .16*bell(d*.026));
   } else {
     float level = log2(size.x/1920.);
-    float haze = .37*texture2D(exposure,uv,4.8+level).r + .64*texture2D(exposure,uv,7.2+level).r;
+    vec2 bloom = .37*texture2D(exposure,uv,4.8+level).rg + .64*texture2D(exposure,uv,7.2+level).rg;
+    float haze = mix(bloom.g/8., bloom.r, smoothstep(.015,.12,bloom.r));
     light = 5.*(texture2D(exposure,uv).r + haze*(crowd*.85+.58));
   }
   if (flash > 0.) {

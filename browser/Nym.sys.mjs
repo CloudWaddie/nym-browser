@@ -193,6 +193,11 @@ class NymConnection {
     return Math.min(9999, Math.floor((ChromeUtils.now() - this.#lastStep) / 1000));
   }
 
+  get connectingSeconds() {
+    if (!this.#state.status || this.#session?.started === undefined) return null;
+    return Math.min(9999, Math.floor((ChromeUtils.now() - this.#session.started) / 1000));
+  }
+
   #notifyLog() {
     for (const listener of this.#logListeners) {
       try {
@@ -202,6 +207,10 @@ class NymConnection {
   }
 
   #publish(phase, extra = {}) {
+    if (phase === "connecting" && !extra.awaitingCode) {
+      this.#session.started ??= ChromeUtils.now();
+      extra.status ??= "Checking your account…";
+    }
     this.#state = {
       mode: this.#state.mode, phase, authenticated: !!this.#code,
       remembered: this.#state.remembered,
@@ -541,7 +550,7 @@ class NymConnection {
             win.NymLogin?.follow?.(this, mode);
             this.#record("checking");
             await proc.stdin.write(profile + code + "\n");
-          } else if (message.authenticated === true && (session.code || this.#code)) {
+          } else if (message.authenticated === true && !session.authenticated && (session.code || this.#code)) {
             let remembered = this.#state.remembered;
             if (session.password) {
               try {
@@ -563,10 +572,19 @@ class NymConnection {
             session.authenticated = true;
             this.#record("authenticated");
             this.#record("preparing");
-            this.#publish("connecting", { mode, remembered });
+            this.#publish("connecting", { mode, remembered, status: "Getting your access pass…" });
           } else if ((session.authenticated && routeSteps.has(message.progress)) ||
                      message.progress === "startup_timeout" || message.progress === "login_timeout") {
             this.#record(message.progress);
+            if (!session.address && !session.verifying) {
+              if (message.progress === "setup" && !session.routing) {
+                session.routing = true;
+                this.#publish("connecting", { status: `Connecting to ${mode === "mixnet" ? "Mixnet" : "Fast"}…` });
+              } else if (message.progress === "verifying") {
+                session.verifying = true;
+                this.#publish("connecting", { status: "Checking the connection…" });
+              }
+            }
           } else if (session.authenticated && message.countries) {
             this.#countries = message.countries;
           } else if (session.authenticated && privateRoute.test(message.ready)) {

@@ -196,6 +196,7 @@ def browser_window(text):
         "</head>",
         '<link rel="stylesheet" href="chrome://browser/content/nym/toolbar.css" />\n'
         '<link rel="stylesheet" href="chrome://browser/content/nym/onboarding.css" />\n'
+        '<script src="chrome://browser/content/nym/elapsed.js"></script>\n'
         '<script src="chrome://browser/content/nym/login.js"></script>\n</head>',
     )
     text = replace(
@@ -307,6 +308,7 @@ def overlay(app, platform):
     ).read_bytes()
     for name in (
         "connection-worker.js",
+        "elapsed.js",
         "toolbar.js",
         "toolbar.css",
         "home.js",
