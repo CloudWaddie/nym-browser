@@ -7,7 +7,7 @@ const source = await readFile(new URL("../browser/Nym.sys.mjs", import.meta.url)
 const elapsed = await readFile(new URL("../browser/elapsed.js", import.meta.url), "utf8");
 const win = { document: { hasFocus: () => true }, gBrowser: { selectedBrowser: { browsingContext: {} } } };
 
-async function browser({ signed = false, os = "Linux", profile = {} } = {}) {
+async function browser({ signed = false, os = "Linux", profile = {}, launchError } = {}) {
   const clients = [];
   const addresses = [];
   const prompts = [];
@@ -115,6 +115,7 @@ async function browser({ signed = false, os = "Linux", profile = {} } = {}) {
           updates.push(update);
           return update;
         }
+        if (launchError) throw launchError;
         const client = {
           command,
           mode: args.at(-1),
@@ -125,6 +126,7 @@ async function browser({ signed = false, os = "Linux", profile = {} } = {}) {
           },
           stdout: { readString: () => new Promise(resolve => {
             client.send = message => resolve(JSON.stringify(message) + "\n");
+            client.chunk = resolve;
           }) },
         };
         clients.push(client);
@@ -358,6 +360,57 @@ test("connection log is bounded and logout invalidates even pending translations
   assert.ok(log.fields.events.lines.length);
   quit();
   assert.deepEqual(log.fields.events.lines, []);
+});
+
+test("Windows sign-in distinguishes launch, first reply and form failures without exposing details", async () => {
+  const detail = "private installation path";
+  for (const [failure, kind] of [
+    ["launch", "login_start"], ["eof", "login_reply"], ["malformed", "login_reply"],
+    ["error", "login_reply"], ["form", "login_form"],
+  ]) {
+    const app = await browser({ os: "WINNT", launchError: failure === "launch" ? Error(detail) : null });
+    const log = await openLog(app);
+    const { window } = loginWindow();
+    window.NymLogin.request = () => { throw Error(detail); };
+    const pending = app.controller.connect("mixnet", window);
+    await tick();
+    const [client] = app.clients;
+    if (failure === "form") client.chunk('{"account": true}\r\n');
+    if (failure === "eof") client.chunk("");
+    if (failure === "malformed") client.chunk(detail + "\r\n");
+    if (failure === "error") client.send({ error: "unavailable" });
+    await pending;
+    await tick();
+    const state = app.states.at(-1);
+    assert.equal(state.errorKind, kind);
+    assert.equal(state.phase, "offline");
+    assert.equal(state.authenticated, false);
+    assert.equal(client?.received, undefined);
+    assert.ok(!client || client.closed);
+    assert.ok(app.addresses.every(address => address === "\\\\.\\pipe\\"));
+    log.copy();
+    assert.equal(log.fields.events.lines.length, 2);
+    assert.ok(log.clipboard[0].includes(`(error-${kind})`));
+    assert.doesNotMatch(state.error + log.clipboard[0], /private installation path|route|Checking NymVPN access/);
+  }
+});
+
+test("Windows first-click cancellation and focus loss are not login failures", async () => {
+  for (const focused of [true, false]) {
+    const app = await browser({ os: "WINNT" });
+    const { window, resolve } = loginWindow();
+    window.document = { hasFocus: () => focused };
+    const pending = app.controller.connect("mixnet", window);
+    await tick();
+    app.clients[0].chunk('{"account": true}\r\n');
+    await tick();
+    assert.equal(!!window.NymLogin.options, focused);
+    resolve(null);
+    await pending;
+    assert.equal(app.states.at(-1).error, undefined);
+    assert.equal(app.clients[0].received, undefined);
+    assert.equal(app.addresses.at(-1), "\\\\.\\pipe\\");
+  }
 });
 
 test("native launchers accept only the authenticated endpoint for their platform", async () => {
