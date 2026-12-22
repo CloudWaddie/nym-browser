@@ -388,7 +388,8 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
 }
 @keyframes nym-open { from { opacity: 0; } }
 :root[nym-motion]:not([nym-paused], :-moz-window-inactive) {
-  & :is(body:has(> #home.nym-busy:not([hidden])), #nym-signin[data-waiting]) {
+  & :is(body:has(> #home.nym-busy:not([hidden])), #nym-signin[data-waiting],
+        #nym-signin:is([data-step="checking"], [data-step="routing"]):not([data-playing])) {
     &::before, &::after {
       content: "";
       position: fixed;
@@ -412,7 +413,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
       animation-duration: 5.8s;
     }
   }
-  & #nym-signin[data-waiting]::before, & #nym-signin[data-waiting]::after { position: absolute; }
+  & #nym-signin::before, & #nym-signin::after { position: absolute; }
 }
 @keyframes nym-current {
   from { transform: scale(.94, .92) skewX(-5deg); opacity: .22; }

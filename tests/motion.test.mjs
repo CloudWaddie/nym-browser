@@ -99,12 +99,14 @@ test("only ready consumes first use; another window shares the launch but replay
   const first = view();
   motion.play(first);
   assert.equal(workers[0].data.short, false);
+  assert.equal(workers[0].data.sustain, true);
   motion.update({ phase: "offline", error: "failed" });
   assert.ok(workers[0].stopped);
   assert.equal(profile.has(seen), false);
   first.close();
   const next = view();
   const ready = motion.play(next);
+  assert.equal(workers[1].data.sustain, true);
   workers[1].onmessage({ data: "playing" });
   workers[1].onmessage({ data: "done" });
   assert.ok(!next.signal.aborted && !win.gURLBar.focused);
@@ -120,11 +122,13 @@ test("only ready consumes first use; another window shares the launch but replay
   const again = (await launch(profile))();
   again.motion.replay();
   assert.equal(again.workers[0].data.short, false);
+  assert.equal(again.workers[0].data.sustain, false);
   again.workers[0].onmessage({ data: "done" });
   assert.ok(again.win.preview.signal.aborted && !again.win.gURLBar.focused);
   const quick = view();
   const finish = again.motion.play(quick);
   assert.equal(again.workers[1].data.short, true);
+  assert.equal(again.workers[1].data.sustain, true);
   finish();
   assert.ok(quick.signal.aborted && again.workers[1].stopped);
 });
@@ -373,9 +377,14 @@ test("verified arrivals share sky phase; hidden tabs stop and never replay an ex
 
 function renderer() {
   const frames = [], sizes = [], messages = [];
+  const flow = [];
   let now = 0;
   const gl = new Proxy({
     getProgramParameter: () => true,
+    getUniformLocation: (_, name) => name,
+    uniform1f(name, value) {
+      if (name === "flow") flow.push(value);
+    },
     FRAMEBUFFER_COMPLETE: 1,
     checkFramebufferStatus: () => 1,
     viewport() {},
@@ -397,8 +406,42 @@ function renderer() {
     context.onmessage({ data: { short, point: [.5, .5], surface, ...options } });
     return data => context.onmessage({ data });
   }
-  return { start, frames, sizes, messages };
+  return { start, frames, sizes, messages, flow };
 }
+
+test("live cuts sustain motion for minutes and fold from the current frame only on verification", () => {
+  for (const short of [false, true]) {
+    const { start, frames, messages, flow } = renderer();
+    const send = start(short, { sustain: true });
+    let time = 0;
+    const tick = () => frames.shift()(time += 1000/60);
+    for (let i = 0; i < 120*60; i++) tick();
+    assert.deepEqual(messages, ["playing", "done"]);
+    const wait = flow.filter(t => t > 0);
+    assert.ok(wait.length > 3000 && wait.length < 3700);
+    assert.ok(wait.every((t, i) => !i || (t > wait[i-1] && t - wait[i-1] < .05)));
+    assert.ok(wait.at(-1) > 112);
+    send({ target: .46 });
+    for (let i = 0; frames.length && i < 140; i++) tick();
+    assert.equal(flow.at(-1), wait.at(-1));
+    assert.deepEqual(messages, ["playing", "done", "landed"]);
+    assert.equal(frames.length, 0);
+  }
+});
+
+test("sustained waits still stop on Skip or persistent frame misses", () => {
+  for (const skip of [true, false]) {
+    const { start, frames, messages } = renderer();
+    const send = start(false, { sustain: true });
+    frames.shift()(0);
+    frames.shift()(8000);
+    assert.equal(messages.at(-1), "done");
+    if (skip) send("stop");
+    else for (let i = 1; frames.length && i <= 9; i++) frames.shift()(8000+i*50);
+    assert.equal(messages.at(-1), skip ? "closed" : "static");
+    assert.equal(frames.length, 0);
+  }
+});
 
 test("worker follows 144 Hz timestamps, downshifts on sustained misses and finally stops", () => {
   const { start, frames, sizes, messages } = renderer();
