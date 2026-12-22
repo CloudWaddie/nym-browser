@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Verify and test without opening or updating a PR
+        description: Verify and test without opening a PR
         type: boolean
         default: true
 
@@ -19,26 +19,37 @@ jobs:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       update: ${{ steps.check.outputs.update }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Verify signed stable release and source pins
+        run: python3 tools/upstream.py --write
       - id: check
+        name: Check for an existing proposal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
-          python3 tools/upstream.py --write
           if ! git diff --quiet -- upstream.json; then
             git diff -- upstream.json
-            update=$(jq -c . upstream.json)
-            echo "update=$update" >> "$GITHUB_OUTPUT"
+            python3 -m tools.propose plan
           fi
-      - name: Build and test the proposed pins
-        if: steps.check.outputs.update
-        run: bash .github/verify-desktop.sh
+
+  verify:
+    needs: check
+    if: needs.check.outputs.update
+    uses: ./.github/workflows/verify.yml
+    with:
+      upstream: ${{ needs.check.outputs.update }}
 
   propose:
-    needs: check
+    needs: [check, verify]
     if: needs.check.outputs.update && (github.event_name == 'schedule' || !inputs.dry_run)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -49,24 +60,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Apply only the verified engine pins
+      - name: Create a versioned branch and pull request
         env:
+          GH_TOKEN: ${{ github.token }}
           UPDATE: ${{ needs.check.outputs.update }}
-        run: |
-          jq --argjson u "$UPDATE" '
-            .browser = $u.browser |
-            .downloads += ($u.downloads | {engine, "engine-linux-aarch64", "engine-windows-x86_64", "engine-macos"})
-          ' upstream.json > pins.json
-          mv pins.json upstream.json
-      - uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03
-        with:
-          branch: automation/mullvad-browser
-          add-paths: upstream.json
-          commit-message: Update Mullvad Browser to ${{ fromJSON(needs.check.outputs.update).browser.version }}
-          title: Update Mullvad Browser to ${{ fromJSON(needs.check.outputs.update).browser.version }}
-          body: |
-            Verified [stable release](https://github.com/mullvad/mullvad-browser/releases/tag/${{ fromJSON(needs.check.outputs.update).browser.version }}) signatures and signed checksums for Linux x86_64 and ARM64, Windows x86_64, and macOS.
-            Checked the version, platform, channel and source stamp in both Linux bundles.
-            [Build and test results](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-
-            Review the source changes and test the routes before merging. No release is published.
+        run: python3 -m tools.propose propose

@@ -53,6 +53,7 @@ class UpstreamTests(unittest.TestCase):
         for invalid in (
             {"draft": True},
             {"prerelease": True},
+            {"assets": release["assets"] * 2},
             {"assets": [{"name": NAMES["engine"]}]},
             {"tag_name": "16.0a1"},
             {"tag_name": "16.0.10\nother=value"},
@@ -204,6 +205,15 @@ class UpstreamTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "signed checksum"),
                 ):
                     upstream.engine_pins(URLS, browser)
+
+    def test_ambiguous_or_malformed_checksum_list(self):
+        path = self.root / NAMES["checksums"]
+        name = NAMES["engine"]
+        for item in ("b" * 64, "a" * 64, "invalid"):
+            with self.subTest(item=item):
+                path.write_text(f"{'a' * 64}  {name}\n{item}  {name}\n")
+                with self.assertRaises(ValueError):
+                    upstream.signed_checksums(path)
 
     def test_proposes_only_newer_engine_pins(self):
         path = self.root / "upstream.json"
