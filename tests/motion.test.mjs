@@ -247,6 +247,40 @@ test("only deliberate mode changes warp the page; stop on input, ready, failure 
   }
 });
 
+test("live resize preserves the attempt, mode effects and motion eligibility", async () => {
+  const open = await launch();
+  const { motion, win, workers, arcs, frames } = open();
+  const busy = { phase: "connecting", mode: "fast", authenticated: true };
+  motion.update(busy);
+  const progress = view();
+  motion.play(progress);
+  workers[0].onmessage({ data: "playing" });
+  workers[0].onmessage({ data: "done" });
+  win.devicePixelRatio = 1.5;
+  for (let i = 0; i < 12; i++) {
+    win.time += 75;
+    win.innerWidth = i % 2 ? 500 : 1400;
+    win.dispatchEvent(new Event("resize"));
+    frames.shift()(win.time);
+    assert.equal(workers[0].data.width, win.innerWidth * 1.5);
+  }
+  assert.equal(workers.length, 1);
+  assert.ok(motion.enabled && "waiting" in progress.dialog.dataset);
+  assert.ok(!workers[0].stopped && !progress.signal.aborted);
+  progress.close();
+  for (const mode of ["mixnet", "fast"]) {
+    motion.update({ ...busy, mode }, { ...ready, mode: mode === "mixnet" ? "fast" : "mixnet" });
+    const worker = workers.at(-1);
+    const arc = arcs.at(-1);
+    win.innerWidth = 960;
+    win.dispatchEvent(new Event("resize"));
+    assert.equal(worker.data.width, 1440);
+    assert.ok(!arc.removed && !worker.stopped);
+    worker.onmessage({ data: "done" });
+    assert.ok(arc.removed && worker.stopped);
+  }
+});
+
 test("Skip, Escape and disable stop rendering but not login; disable reaches every window", async () => {
   for (const action of ["#nym-skip", "Escape", "#nym-disable"]) {
     const profile = new Map();
@@ -464,6 +498,47 @@ test("live cuts sustain motion for minutes and fold from the current frame only 
     assert.deepEqual(messages, ["playing", "done", "landed"]);
     assert.equal(frames.length, 0);
   }
+});
+
+test("resizing reuses the scene and retargets the fold without restarting its clock", () => {
+  for (const short of [false, true]) {
+    const { start, frames, sizes, messages, flow } = renderer();
+    const send = start(short, { sustain: true, width: 500 });
+    let time = 0;
+    const tick = () => frames.shift()(time += 16);
+    while (time < 8000) tick();
+    for (let i = 0; i < 60; i++) {
+      send({ width: i % 2 ? 1400 : 900 });
+      tick();
+    }
+    assert.deepEqual(sizes, [960]);
+    for (let i = 0; i < 70; i++) tick();
+    assert.deepEqual(sizes, [960, 1920]);
+    assert.ok(flow.at(-1) > flow.at(-2));
+    send({ target: .47 });
+    const landing = time;
+    while (frames.length && time - landing < 2300) {
+      send({ width: 550, target: .41 });
+      tick();
+    }
+    assert.deepEqual(messages, ["playing", "done", "landed"]);
+    assert.deepEqual(sizes, [960, 1920, 960]);
+    assert.ok(time - landing < (short ? 800 : 2180));
+  }
+});
+
+test("resize stalls can lower quality but only sustained misses after settling force static", () => {
+  const { start, frames, sizes, messages } = renderer();
+  const send = start(false, { sustain: true, width: 1920 });
+  let time = 0;
+  for (let i = 0; i < 40; i++) {
+    send({ width: 1600 + i });
+    frames.shift()(time += 60);
+  }
+  assert.deepEqual(sizes, [1920, 960, 576]);
+  assert.deepEqual(messages, ["playing"]);
+  for (let i = 0; i < 25 && frames.length; i++) frames.shift()(time += 60);
+  assert.deepEqual(messages, ["playing", "static"]);
 });
 
 test("high-refresh waits back off only under sustained load and recover at display pace", () => {

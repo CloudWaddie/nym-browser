@@ -258,7 +258,9 @@ onmessage = ({ data }) => {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("No render target");
   }
-  resize(width >= 1200 ? 1920 : 960);
+  let requested = width >= 1200 ? 1920 : 960;
+  let ceiling = 1920, resizingUntil = 0;
+  resize(requested);
   const end = mode ? fast ? 1.01 : 4.52 : short ? .82 : 7.63;
   let landing, target = 817, scene = 0, flow = 0;
   function draw(elapsed) {
@@ -326,12 +328,13 @@ onmessage = ({ data }) => {
     if (gap > 4) interval = Math.min(interval, gap);
     const budget = Math.max(12, interval*1.65);
     const limit = low ? 42 : budget;
-    misses = gap > limit ? misses + 1 : Math.max(0, misses - 1);
+    const resizing = now < resizingUntil;
+    misses = resizing && low ? 0 : gap > limit ? misses + 1 : Math.max(0, misses - 1);
     previous = now;
     if (misses >= 4) {
       if (low) return postMessage("static");
       low = canvas.width <= 960;
-      resize(low ? 576 : 960);
+      ceiling = low ? 576 : 960;
       misses = 0;
     }
     if (landing === undefined && low && lastWaitFrame) {
@@ -351,6 +354,8 @@ onmessage = ({ data }) => {
       scene = Math.min(elapsed,end);
       flow = Math.max(0,elapsed-end);
     }
+    const width = Math.min(requested, ceiling);
+    if (canvas.width > width || (!resizing && canvas.width < width)) resize(width);
     draw(elapsed);
     if (!elapsed) postMessage("playing");
     if (landing === undefined && elapsed >= end) {
@@ -368,7 +373,12 @@ onmessage = ({ data }) => {
       close();
       return;
     }
-    target = data.target*1920;
+    if (data.target !== undefined) target = data.target*1920;
+    if (data.width !== undefined) {
+      requested = data.width >= 1200 ? 1920 : 960;
+      resizingUntil = performance.now() + 1000;
+      return;
+    }
     landing = (performance.now()-start)/1000;
     previous = undefined;
     if (request === null) request = requestAnimationFrame(frame);

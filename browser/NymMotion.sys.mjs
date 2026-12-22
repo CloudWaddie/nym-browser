@@ -28,6 +28,10 @@ function fallback() {
   Services.obs.notifyObservers(null, "nym-motion-fallback");
 }
 
+function sceneX(rect, x) {
+  return .5 + (x - rect.left - rect.width / 2) / Math.max(rect.width, 2 * rect.height);
+}
+
 export class Motion {
   #win;
   #origin;
@@ -37,6 +41,7 @@ export class Motion {
   #reduced;
   #sampling;
   #monitor;
+  #resizingUntil = 0;
   #active = false;
 
   constructor(win) {
@@ -54,6 +59,9 @@ export class Motion {
     this.#reduced.addEventListener("change", refresh);
     win.document.addEventListener("visibilitychange", refresh);
     win.addEventListener("activate", refresh);
+    win.addEventListener("resize", () => {
+      this.#resizingUntil = win.performance.now() + 1000;
+    });
     for (const event of ["deactivate", "TabSelect"]) {
       win.addEventListener(event, () => {
         this.stop();
@@ -107,7 +115,8 @@ export class Motion {
     let previous, misses = 0, frames = 0;
     const sample = now => {
       if (!this.#visible()) return;
-      if (now - previous > 42) misses++;
+      if (now < this.#resizingUntil) misses = 0;
+      else if (now - previous > 42) misses++;
       previous = now;
       if (misses >= 8) return fallback();
       if (++frames < 18) this.#sampling = win.requestAnimationFrame(sample);
@@ -202,6 +211,7 @@ export class Motion {
     const canvas = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
     canvas.id = "nym-mode-warp";
     canvas.setAttribute("aria-hidden", "true");
+    canvas.setAttribute("data-mode", mode);
     if (win.gBrowser.currentURI.spec === "about:mullvad-browser" && mode === "mixnet") {
       canvas.setAttribute("data-home", "");
     }
@@ -214,7 +224,7 @@ export class Motion {
       canvas.remove();
     };
     this.#switch = stop;
-    for (const type of ["pointerdown", "keydown", "wheel", "resize"]) {
+    for (const type of ["pointerdown", "keydown", "wheel"]) {
       win.addEventListener(type, stop, { capture: true, signal: events.signal });
     }
     viewport.append(canvas);
@@ -222,9 +232,14 @@ export class Motion {
       worker = this.#render(canvas, { mode }, data => {
         if (data === "done") stop();
       });
+      win.addEventListener("resize", () => this.#resize(worker), { signal: events.signal });
     } catch {
       fallback();
     }
+  }
+
+  #resize(worker) {
+    worker?.postMessage({ width: this.#win.innerWidth * this.#win.devicePixelRatio });
   }
 
   #render(canvas, options, receive) {
@@ -333,6 +348,7 @@ export class Motion {
       playing = false;
       if (this.#cancel === cancel) this.#cancel = null;
       worker?.postMessage("stop");
+      worker = null;
       canvas.hidden = controls.hidden = true;
       delete dialog.dataset.playing;
       delete dialog.dataset.waiting;
@@ -359,7 +375,11 @@ export class Motion {
         ? [(origin.x - rect.left) / rect.width, (origin.y - rect.top) / rect.height]
         : [1184/1920, (533-132)/948];
       this.#ignite(dialog, point, !short && !preview && origin, rect);
-      worker = this.#render(canvas, { point, short, sustain: !preview }, data => {
+      const start = [
+        sceneX(rect, rect.left + point[0] * rect.width),
+        .5 + (point[1] - .5) * Math.min(1, 2 * rect.height / rect.width),
+      ];
+      worker = this.#render(canvas, { point: start, short, sustain: !preview }, data => {
         if (this.#cancel !== cancel) return;
         if (data === "done") {
           if (preview) finish();
@@ -369,6 +389,7 @@ export class Motion {
           canvas.hidden = false;
         }
       });
+      win.addEventListener("resize", () => this.#resize(worker), { signal });
     } catch {
       fallback();
     }
@@ -381,14 +402,17 @@ export class Motion {
     const bar = doc.querySelector("#urlbar > .urlbar-background");
     const target = bar?.getBoundingClientRect();
     if (!(target?.width && rect.width && rect.height)) return worker.postMessage("stop");
-    function layer(id, box) {
-      const element = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
-      element.id = id;
-      element.setAttribute("aria-hidden", "true");
+    function fit(element, box) {
       Object.assign(element.style, {
         left: `${box.left}px`, top: `${box.top}px`,
         width: `${box.width}px`, height: `${box.height}px`,
       });
+    }
+    function layer(id, box) {
+      const element = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      element.id = id;
+      element.setAttribute("aria-hidden", "true");
+      fit(element, box);
       doc.body.append(element);
       return element;
     }
@@ -397,7 +421,21 @@ export class Motion {
     rim.style.borderRadius = win.getComputedStyle(bar).borderRadius;
     canvas.hidden = false;
     light.append(canvas);
-    worker.postMessage({ target: (target.left + target.width/2 - rect.left)/rect.width });
+    worker.postMessage({ target: sceneX(rect, target.left + target.width / 2) });
+    const viewport = doc.getElementById("tabbrowser-tabbox");
+    const observer = new win.ResizeObserver(() => {
+      const view = viewport.getBoundingClientRect();
+      const box = bar.getBoundingClientRect();
+      if (!view.width || !view.height || !box.width) return;
+      fit(light, view);
+      fit(rim, box);
+      worker.postMessage({
+        target: sceneX(view, box.left + box.width / 2),
+        width: view.width * win.devicePixelRatio,
+      });
+    });
+    observer.observe(viewport);
+    observer.observe(bar);
     const delay = short ? 330 : 1590;
     const duration = short ? 450 : 1100;
     const glow = rim.animate([
@@ -410,6 +448,7 @@ export class Motion {
     const stop = () => {
       if (this.#cancel === stop) this.#cancel = null;
       events.abort();
+      observer.disconnect();
       worker.postMessage("stop");
       glow.cancel();
       light.remove();
@@ -421,7 +460,7 @@ export class Motion {
       if (data === "landed") light.remove();
     };
     glow.onfinish = stop;
-    for (const type of ["pointerdown", "keydown", "wheel", "resize"]) {
+    for (const type of ["pointerdown", "keydown", "wheel"]) {
       win.addEventListener(type, stop, { capture: true, signal: events.signal });
     }
   }
