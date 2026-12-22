@@ -81,7 +81,7 @@ async function browser({ signed = false, os = "Linux", profile = {}, launchError
   const module = new vm.SourceTextModule(source, { context });
   const subprocess = new vm.SyntheticModule(["Subprocess"], function () {
     this.setExport("Subprocess", {
-      call({ command, arguments: args }) {
+      call({ command, arguments: args, stderr }) {
         if (["seal-login", "unlock-login"].includes(args[0])) {
           const call = { command, args };
           vaultCalls.push(call);
@@ -120,6 +120,13 @@ async function browser({ signed = false, os = "Linux", profile = {}, launchError
           command,
           mode: args.at(-1),
           args,
+          stderrReads: 0,
+          stderr: stderr === "pipe" ? {
+            async read() {
+              if (++client.stderrReads > 2) return new ArrayBuffer(0);
+              return new TextEncoder().encode("private diagnostic\n").buffer;
+            },
+          } : undefined,
           stdin: {
             close: () => { client.closed = true; },
             write: code => { client.received = code; },
@@ -411,6 +418,26 @@ test("Windows first-click cancellation and focus loss are not login failures", a
     assert.equal(app.clients[0].received, undefined);
     assert.equal(app.addresses.at(-1), "\\\\.\\pipe\\");
   }
+});
+
+test("Windows gives the supervisor a separate stderr pipe and discards it outside the login protocol", async () => {
+  const app = await browser({ os: "WINNT" });
+  const log = await openLog(app);
+  const { window, resolve } = loginWindow();
+  const pending = app.controller.connect("fast", window);
+  await tick();
+  const [client] = app.clients;
+  assert.equal(client.stderrReads, 3);
+  client.chunk('{"account": true}\r\n');
+  await tick();
+  assert.ok(window.NymLogin.options);
+  assert.equal(client.received, undefined);
+  resolve(null);
+  await pending;
+  await tick();
+  log.copy();
+  assert.doesNotMatch(log.clipboard[0], /private diagnostic|error-/);
+  assert.equal(app.addresses.at(-1), "\\\\.\\pipe\\");
 });
 
 test("native launchers accept only the authenticated endpoint for their platform", async () => {

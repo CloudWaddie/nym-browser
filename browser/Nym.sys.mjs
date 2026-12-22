@@ -70,6 +70,12 @@ function helper(name) {
   return `${bin.path}/network/${name}`;
 }
 
+async function discardStderr(pipe) {
+  try {
+    while ((await pipe.read()).byteLength) {}
+  } catch {}
+}
+
 const updater = updaterPath();
 const initialUpdate = { status: updater ? "idle" : "unsupported" };
 
@@ -487,8 +493,10 @@ class NymConnection {
       const proc = await Subprocess.call({
         command: windows || mac ? helper("nym-route") : "/usr/bin/python3",
         arguments: windows || mac ? options : ["-E", "-s", helper("route.py"), ...options],
+        stderr: windows ? "pipe" : "ignore",
       });
       session.proc = proc;
+      if (windows) discardStderr(proc.stderr);
       failure = "login_reply";
       let pending = "";
       while (session === this.#session) {
