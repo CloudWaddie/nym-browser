@@ -5,6 +5,15 @@ let slow = false;
 let sky;
 const arrivals = new WeakSet();
 
+function accelerated(win) {
+  try {
+    const type = win.windowUtils.layerManagerType;
+    return type === "WebRender" || type === "WebRender Layer Compositor";
+  } catch {
+    return false;
+  }
+}
+
 function capable(win) {
   try {
     return win.navigator.hardwareConcurrency >= 4 &&
@@ -64,7 +73,7 @@ export class Motion {
   #staticReason() {
     if (!Services.prefs.getBoolPref(enabledPref, true)) return "Animations are off in Nym Settings.";
     if (this.#reduced.matches) return "Your system has reduced motion enabled.";
-    if (this.#win.windowUtils.layerManagerType !== "WebRender") return "Hardware acceleration is unavailable.";
+    if (!accelerated(this.#win)) return "Hardware acceleration is unavailable.";
     if (!capable(this.#win)) return "Using a still image to conserve system resources.";
     if (slow) return "Animation paused to keep the browser responsive.";
     return "";
