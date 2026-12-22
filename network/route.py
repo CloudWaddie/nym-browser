@@ -41,6 +41,40 @@ ERRORS = {
     "no_alternative",
     "directory",
 }
+PROXY_PROGRESS = {
+    "login_timeout",
+    "bandwidth_opening",
+    "bandwidth_starting",
+    "bandwidth_waiting",
+    "mixnet_building",
+    "mixnet_build_failed",
+    "mixnet_connecting",
+    "mixnet_connect_failed",
+    "mixnet_connected",
+    "gateway_socket",
+    "gateway_unavailable",
+    "gateway_timeout",
+    "gateway_connect_failed",
+    "gateway_registration_failed",
+    "gateway_auth_failed",
+    "gateway_bandwidth_failed",
+    "topology_failed",
+    "topology_timeout",
+    "fast_starting",
+    "fast_start_failed",
+    "fast_registering",
+    "fast_registration_failed",
+    "fast_registered",
+    "tunnel_starting",
+    "tunnel_start_failed",
+    "tunnel_handshake",
+    "tunnel_handshake_failed",
+    "tunnel_entry_failed",
+    "tunnel_exit_failed",
+    "tunnel_established",
+    "socks_bind_failed",
+    "route_mismatch",
+}
 
 
 def report(**message):
@@ -107,12 +141,21 @@ async def probe(path, pid):
         reader, writer = await open_proxy(path)
     except FileNotFoundError:
         return False
+    except OSError:
+        report(progress="socks_open_failed")
+        raise
+    failure = "socks_peer_failed"
     try:
+        report(progress="socks_peer")
         if peer_pid(writer) != pid:
             raise ConnectionError
+        failure = "socks_negotiation_failed"
+        report(progress="socks_negotiating")
         writer.write(b"\x05\x01\x00")
         if await reader.readexactly(2) != b"\x05\x00":
             raise ConnectionError
+        failure = "socks_connect_failed"
+        report(progress="socks_connecting")
         writer.write(b"\x05\x01\x00\x03\x07nym.com\x01\xbb")
         reply = await reader.readexactly(4)
         if reply[:3] != b"\x05\x00\x00":
@@ -123,26 +166,44 @@ async def probe(path, pid):
         if not length:
             raise ConnectionError
         await reader.readexactly(length + 2)
+        failure = "tls_failed"
+        report(progress="tls_handshake")
         await writer.start_tls(tls_context(), server_hostname="nym.com")
+        failure = "http_failed"
+        report(progress="http_check")
         writer.write(b"HEAD / HTTP/1.1\r\nHost: nym.com\r\nConnection: close\r\n\r\n")
         if not (await reader.readline()).startswith(b"HTTP/"):
             raise ConnectionError
         return True
+    except (OSError, EOFError, ValueError, RuntimeError):
+        report(progress=failure)
+        raise
     finally:
         writer.close()
 
 
 async def message(client):
-    data = json.loads(await client.stdout.readline())
-    if "error" in data:
-        raise RuntimeError(data["error"])
-    return data
+    while True:
+        data = json.loads(await client.stdout.readline())
+        if "error" in data:
+            raise RuntimeError(data["error"])
+        if "progress" not in data:
+            return data
+        step = data["progress"]
+        if len(data) == 1 and isinstance(step, str) and step in PROXY_PROGRESS:
+            report(progress=step)
 
 
-async def establish(client, path, mode, options=None):
-    if (await message(client)).get("authenticated") is not True:
-        raise RuntimeError("invalid")
-    report(authenticated=True)
+async def read_route(client):
+    route = await message(client)
+    if route.get("bandwidth") is True:
+        report(progress="setup")
+        route = await message(client)
+    return route
+
+
+async def select_route(mode, options):
+    report(progress="directory_loading")
     nodes = None
     if mode == "mixnet":
         try:
@@ -152,15 +213,20 @@ async def establish(client, path, mode, options=None):
             )
             nodes = [row["description"] for row in nodes["data"]]
         except (OSError, ValueError, KeyError, TypeError) as exc:
+            report(progress="directory_failed")
             raise RuntimeError("directory") from exc
+        report(progress="directory_ready")
     else:
         try:
             gateways = await asyncio.to_thread(directory, GATEWAYS)
         except (OSError, ValueError):
             gateways = []
             report(progress="directory_missing")
+        else:
+            report(progress="directory_ready")
     countries = {}
     eligible_exits = set()
+    report(progress="route_selecting")
     try:
         selected = pick_route(
             nodes, gateways, options, countries=countries, eligible_exits=eligible_exits
@@ -170,33 +236,63 @@ async def establish(client, path, mode, options=None):
         if options and options.get("rotate_from"):
             raise RuntimeError("no_alternative") from exc
         raise RuntimeError("no_pair") from exc
-    if selected:
-        entry, provider, _ = selected
-        report(progress="selected")
-        try:
-            client.stdin.write(f"{entry} {provider}\n".encode())
-            await client.stdin.drain()
-        except ConnectionError:
-            await asyncio.wait_for(message(client), 1)
-            raise
-    else:
-        report(progress="automatic")
-    route = await message(client)
-    if route.get("bandwidth") is True:
-        report(progress="setup")
-        route = await message(client)
+    return selected, gateways, countries, eligible_exits
+
+
+async def establish(client, path, mode, options=None):
+    if (await message(client)).get("authenticated") is not True:
+        raise RuntimeError("invalid")
+    report(authenticated=True)
+    selection = asyncio.create_task(select_route(mode, options))
+    pending = asyncio.create_task(read_route(client))
+    try:
+        await asyncio.wait((selection, pending), return_when=asyncio.FIRST_COMPLETED)
+        if pending.done():
+            pending.result()
+            if not selection.done():
+                report(progress="directory_pending")
+        selected, gateways, countries, eligible_exits = await selection
+        if selected:
+            entry, provider, _ = selected
+            report(progress="selected")
+            try:
+                client.stdin.write(f"{entry} {provider}\n".encode())
+                await client.stdin.drain()
+            except ConnectionError:
+                await asyncio.wait_for(pending, 1)
+                raise
+        else:
+            report(progress="automatic")
+        route = await pending
+    finally:
+        selection.cancel()
+        pending.cancel()
+        await asyncio.gather(selection, pending, return_exceptions=True)
     if not route["entry"] or not route["exit"] or route["entry"] == route["exit"]:
+        report(progress="route_mismatch")
         raise ConnectionError
     if selected and (
         route["entry"] != entry or route["exit"] != provider.split("@")[-1]
     ):
+        report(progress="route_mismatch")
         raise RuntimeError("no_pair")
     report(progress="verifying")
-    async with asyncio.timeout(90 if mode == "mixnet" else 45):
-        while not await probe(path, client.pid):
-            if client.returncode is not None:
-                raise ConnectionError
-            await asyncio.sleep(0.05)
+    report(progress="socks_opening")
+    retrying = False
+    try:
+        async with asyncio.timeout(90 if mode == "mixnet" else 45):
+            while not await probe(path, client.pid):
+                if client.returncode is not None:
+                    report(progress="socks_open_failed")
+                    raise ConnectionError
+                if not retrying:
+                    report(progress="socks_retry")
+                    retrying = True
+                await asyncio.sleep(0.05)
+    except TimeoutError:
+        report(progress="probe_timeout")
+        raise
+    report(progress="probe_passed")
     return {
         "entry": gateway_info(gateways, route["entry"]),
         "exit": gateway_info(gateways, route["exit"]),
@@ -259,9 +355,14 @@ async def run(mode, control, custom=False):
             ):
                 if options.get("client." + wait):
                     timeout += min(7200, int(options.get("topology." + period, 4200)))
-            endpoints = await asyncio.wait_for(
-                establish(client, path, mode, options), timeout
-            )
+            startup = asyncio.timeout(timeout)
+            try:
+                async with startup:
+                    endpoints = await establish(client, path, mode, options)
+            except TimeoutError:
+                if startup.expired():
+                    report(progress="startup_timeout")
+                raise
             address = path if sys.platform == "win32" else path.as_uri()
             report(ready=address, endpoints=endpoints)
             await message(client)

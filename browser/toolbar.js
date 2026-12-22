@@ -147,6 +147,15 @@ window.addEventListener("load", () => {
   });
 
   icon.addEventListener("command", toggle);
+  el("show-log").addEventListener("click", () => {
+    if (el("log-frame")) return;
+    const frame = document.createElementNS("http://www.w3.org/1999/xhtml", "iframe");
+    frame.id = "nym-log-frame";
+    frame.title = "Connection log";
+    frame.src = "chrome://browser/content/nym/connection-log.xhtml";
+    el("live-log").append(frame);
+    if (panel.state === "closed") toggle();
+  });
   el("rotate").addEventListener("click", () => {
     if (!route.endpoints?.canRotate || !route.endpoints.exit?.id) return;
     rotating = route;
@@ -165,6 +174,7 @@ window.addEventListener("load", () => {
     panel.toggleAttribute("data-unfold", motion.enabled);
   });
   panel.addEventListener("popuphidden", () => {
+    el("log-frame")?.remove();
     panel.removeAttribute("data-unfold");
     panel.removeAttribute("data-arrived");
     back();
@@ -214,7 +224,7 @@ window.addEventListener("load", () => {
     }
     panel.toggleAttribute("data-rotating", !!rotating);
     const name = mode === "mixnet" ? "Mixnet" : "Fast";
-    const status = online ? "Connected" : busy ? "Connecting…" : "Offline";
+    const status = online ? "Connected" : busy ? state.status || "Logging in…" : "Offline";
     el("controls").setAttribute("phase", phase);
     el("modes").hidden = !authenticated;
     for (const value of modes) {
@@ -225,7 +235,7 @@ window.addEventListener("load", () => {
     icon.setAttribute("tooltiptext", `Nym route · ${status}`);
     const mixed = mode === "mixnet" && !mixnet?.direct;
     el("status").textContent = rotating ? "Browsing paused" : online ? `${name} route` :
-      busy ? `Connecting to ${name}…` : authenticated ? `${name} is offline` : "Nym is offline";
+      busy ? status : authenticated ? `${name} is offline` : "Nym is offline";
     el("rotate").hidden = !online && !rotating;
     el("rotate").disabled = !endpoints?.canRotate;
     el("rotate").title = endpoints?.canRotate
@@ -270,6 +280,7 @@ window.addEventListener("load", () => {
     el("fallback").hidden = !(error && authenticated && mode === "fast");
     el("error").hidden = !error;
     el("error").textContent = error || "";
+    el("show-log").hidden = !(busy || error);
     el("disconnect").hidden = !busy && !online;
     el("disconnect").textContent = busy ? "Cancel" : "Disconnect";
     if (error && document.hasFocus() && panel.state === "closed" &&

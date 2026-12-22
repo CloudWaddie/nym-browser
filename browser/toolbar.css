@@ -50,6 +50,14 @@
   color: #0b1c12;
   cursor: default;
 }
+@media (max-width: 770px) {
+  #nym-controls { flex-shrink: 0; }
+  #nav-bar:has(#nym-modes:not([hidden])) #urlbar-container {
+    flex-shrink: 1;
+    min-width: 140px;
+  }
+  #nym-modes button { padding-inline: 6px; }
+}
 
 #nym-panel {
   --panel-background: #1a2021;
@@ -268,6 +276,20 @@
 #nym-path button:dir(rtl)::after { transform: rotate(-45deg); }
 #nym-notice:not(:empty), #nym-error:not(:empty) { margin: 10px 18px; }
 #nym-error { color: #ffb1a9; }
+#nym-panel #nym-show-log {
+  margin: 0 10px 10px;
+  color: var(--nym-muted);
+}
+#nym-panel:has(#nym-log-frame) {
+  & #nym-route-info { width: clamp(330px, 32vw, 480px); }
+  & :is(#nym-path, #nym-notice, #nym-error, #nym-actions, #nym-show-log, #nym-rotate) { display: none; }
+}
+#nym-log-frame {
+  display: block;
+  width: 100%;
+  height: min(430px, 68vh);
+  border: none;
+}
 #nym-actions { border-top: 1px solid var(--nym-line); padding: 9px 14px 9px 10px; }
 #nym-panel #nym-settings { display: flex; align-items: center; gap: 8px; }
 #nym-settings::before, #nym-back::before {
@@ -339,6 +361,22 @@
 }
 
 #nym-route[phase="connecting"] { opacity: .65; }
+:root[nym-connecting] #urlbar > .urlbar-background::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: 0 0 0 1px #5bf0a0, 0 0 7px 2px #35ee9c99, inset 0 0 6px #35ee9c45;
+  opacity: .35;
+}
+:root[nym-connecting][nym-motion]:not(:-moz-window-inactive) #urlbar > .urlbar-background::after {
+  animation: nym-connecting 2.4s ease-in-out infinite;
+}
+@keyframes nym-connecting {
+  0%, 100% { opacity: .22; }
+  50% { opacity: .92; }
+}
 #tabbrowser-tabbox:has(> #nym-mode-warp) {
   position: relative;
   overflow: clip;

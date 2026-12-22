@@ -175,7 +175,10 @@ window.NymLogin = {
     const subtitle = dialog.querySelector("#nym-detail");
     const retry = dialog.querySelector("#nym-retry");
     const back = dialog.querySelector("#nym-cancel");
-    const name = mode === "mixnet" ? "Mixnet" : "Fast";
+    const log = dialog.querySelector("#nym-progress-log");
+    log.hidden = false;
+    log.addEventListener("click", () => document.getElementById("nym-show-log").click(), { signal });
+    const showElapsed = window.NymElapsed(dialog.querySelector(".nym-elapsed"), signal);
     const finish = window.NymMotion?.play(view);
     function cancel() {
       close();
@@ -193,6 +196,7 @@ window.NymLogin = {
         close();
         return;
       }
+      showElapsed(nym.connectingSeconds);
       if (error) {
         window.NymMotion?.stop();
         const [heading, detail] = {
@@ -207,15 +211,14 @@ window.NymLogin = {
         retry.textContent = errorKind === "invalid" ? "Enter code again" : "Try again";
         retry.hidden = false;
         back.textContent = "Back";
-        retry.focus();
+        if (!document.getElementById("nym-log-frame")) retry.focus();
       } else if (phase === "connected") {
         dialog.dataset.step = "success";
         if (finish) finish();
         else close();
       } else {
         dialog.dataset.step = authenticated ? "routing" : "checking";
-        title.textContent = authenticated ? `Connecting to ${name}` : "Checking your code";
-        subtitle.textContent = authenticated ? "Signed in. Setting up your route…" : "Verifying your NymVPN account…";
+        title.textContent = state.status;
       }
     });
     signal.addEventListener("abort", unsubscribe);

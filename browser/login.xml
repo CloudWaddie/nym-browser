@@ -53,12 +53,13 @@
           </svg>
         </html:div>
       </html:div>
-      <html:div role="status" aria-atomic="true">
-        <html:h2 id="nym-step"/>
-        <html:p id="nym-detail"/>
+      <html:div>
+        <html:h2><html:span id="nym-step" role="status"/><html:span class="nym-elapsed" role="timer" aria-label="Time elapsed"/></html:h2>
+        <html:p id="nym-detail" role="status"/>
       </html:div>
       <html:button id="nym-retry" type="button" hidden="hidden"/>
       <html:button id="nym-cancel" type="button">Cancel</html:button>
+      <html:button id="nym-progress-log" type="button" aria-haspopup="dialog" title="View connection log" hidden="hidden">View log</html:button>
     </html:div>
   </html:dialog>
 </html:template>

@@ -11,6 +11,52 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Progress {
+    LoginTimeout,
+    BandwidthOpening,
+    BandwidthStarting,
+    BandwidthWaiting,
+    MixnetBuilding,
+    MixnetBuildFailed,
+    MixnetConnecting,
+    MixnetConnectFailed,
+    MixnetConnected,
+    #[cfg(unix)]
+    GatewaySocket,
+    GatewayUnavailable,
+    GatewayTimeout,
+    GatewayConnectFailed,
+    GatewayRegistrationFailed,
+    GatewayAuthFailed,
+    GatewayBandwidthFailed,
+    TopologyFailed,
+    TopologyTimeout,
+    FastStarting,
+    FastStartFailed,
+    FastRegistering,
+    FastRegistrationFailed,
+    FastRegistered,
+    TunnelStarting,
+    TunnelStartFailed,
+    TunnelHandshake,
+    TunnelHandshakeFailed,
+    TunnelEntryFailed,
+    TunnelExitFailed,
+    TunnelEstablished,
+    SocksBindFailed,
+    RouteMismatch,
+}
+
+impl Progress {
+    fn emit(self) {
+        use io::Write;
+        let mut out = io::stdout().lock();
+        let _ = writeln!(out, "{}", json!({"progress": self})).and_then(|_| out.flush());
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn watch_parent() -> Result<()> {
     nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGKILL)?;
@@ -78,7 +124,9 @@ async fn run() -> Result<()> {
     let socket = PathBuf::from(env::var_os("NYM_BROWSER_SOCKET").context("unavailable")?);
     let mut phrase = Zeroizing::new(String::new());
     io::stdin().read_line(&mut phrase)?;
-    let account = timeout(Duration::from_secs(45), account::login(phrase.trim())).await??;
+    let account = timeout(Duration::from_secs(45), account::login(phrase.trim()))
+        .await
+        .inspect_err(|_| Progress::LoginTimeout.emit())??;
     drop(phrase);
     println!("{}", json!({"authenticated": true}));
 

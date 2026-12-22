@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+from configparser import ConfigParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Timer
@@ -81,6 +82,15 @@ def verify(directory):
         pixels = screen.convert("RGB").tobytes()
         if pixels.count(bytes((91, 240, 160))) < 100:
             raise RuntimeError("The Nym login button was not rendered")
+    if sys.platform == "linux":
+        profile = ConfigParser()
+        profile.read(directory / "nym-browser/profile/compatibility.ini")
+        app_id, engine_id = (
+            profile["Compatibility"]["LastVersion"].rsplit("_", 1)[1].split("/")
+        )
+        assert app_id != engine_id, (
+            "Each Nym build needs its own Gecko startup cache key"
+        )
     print(
         f"{target}: verified the launcher, login page, locked proxy and both login gates"
     )

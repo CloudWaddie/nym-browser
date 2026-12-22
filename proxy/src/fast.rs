@@ -1,3 +1,4 @@
+use crate::Progress;
 use anyhow::{Context, Result, ensure};
 use nym_bandwidth_controller::{TicketType, requests::BandwidthControllerRequestSender};
 use nym_browser_ipc::{Listener, Stream};
@@ -6,8 +7,10 @@ use nym_network_defaults::{
     wireguard::{WG_METADATA_PORT, WG_TUN_DEVICE_IP_ADDRESS_V4},
 };
 use nym_sdk::mixnet::ed25519;
-use nym_sdk_session::{GatewaySpec, HopConfig, Session, SessionConfig};
-use nym_smoldvpn::{PeerConfig, ProviderCredentialSource, TopupConfig, Tunnel, TunnelBuilder};
+use nym_sdk_session::{GatewaySpec, HopConfig, Session, SessionConfig, SessionError};
+use nym_smoldvpn::{
+    NotEstablished, PeerConfig, ProviderCredentialSource, TopupConfig, Tunnel, TunnelBuilder,
+};
 use serde_json::json;
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
@@ -40,6 +43,24 @@ fn selected_gateways(line: &str) -> Result<(GatewaySpec, GatewaySpec)> {
     Ok((GatewaySpec::Identity(entry), GatewaySpec::Identity(exit)))
 }
 
+fn registration_failure(error: &SessionError) -> Progress {
+    match error {
+        SessionError::GatewayNotFound(_) | SessionError::NoWireguardGateway => {
+            Progress::GatewayUnavailable
+        }
+        SessionError::SameGatewaySelected(_) => Progress::RouteMismatch,
+        _ => Progress::FastRegistrationFailed,
+    }
+}
+
+fn handshake_failure(error: &NotEstablished) -> Progress {
+    match (error.entry, error.exit) {
+        (false, Some(true)) => Progress::TunnelEntryFailed,
+        (true, Some(false)) => Progress::TunnelExitFailed,
+        _ => Progress::TunnelHandshakeFailed,
+    }
+}
+
 pub async fn serve(
     socket: PathBuf,
     sender: BandwidthControllerRequestSender,
@@ -53,6 +74,7 @@ pub async fn serve(
     } else {
         (GatewaySpec::Random, GatewaySpec::Random)
     };
+    Progress::FastStarting.emit();
     let mut config = SessionConfig::new(
         nym_vpn_account::generate_mnemonic()?,
         NymNetworkDetails::new_mainnet(),
@@ -60,10 +82,23 @@ pub async fn serve(
     )
     .with_bandwidth_provider(Arc::new(sender));
     config.reuse_registrations = false;
-    let session = Session::new(config, cancel.child_token()).await?;
-    let reg = session.register_two_hop(&entry, &exit).await?;
-    let exit = reg.exit.context("exit")?;
-    ensure!(reg.entry.gateway_identity != exit.gateway_identity);
+    let session = Session::new(config, cancel.child_token())
+        .await
+        .inspect_err(|_| Progress::FastStartFailed.emit())?;
+    Progress::FastRegistering.emit();
+    let reg = session
+        .register_two_hop(&entry, &exit)
+        .await
+        .inspect_err(|error| registration_failure(error).emit())?;
+    let exit = reg
+        .exit
+        .context("exit")
+        .inspect_err(|_| Progress::FastRegistrationFailed.emit())?;
+    if reg.entry.gateway_identity == exit.gateway_identity {
+        Progress::RouteMismatch.emit();
+        anyhow::bail!("tunnel");
+    }
+    Progress::FastRegistered.emit();
     let endpoints = json!({"entry": reg.entry.gateway_identity.to_string(), "exit": exit.gateway_identity.to_string()});
     let source = ProviderCredentialSource::new(
         session.bandwidth_provider(),
@@ -71,15 +106,22 @@ pub async fn serve(
         TicketType::V1WireguardExit,
     );
     let metadata = format!("http://{WG_TUN_DEVICE_IP_ADDRESS_V4}:{WG_METADATA_PORT}");
+    Progress::TunnelStarting.emit();
     let tunnel = Arc::new(
         TunnelBuilder::two_hop(peer(reg.entry), peer(exit))
             .bandwidth_topup(TopupConfig::new(metadata), Arc::new(source))
             .cancellation_token(cancel.clone())
             .connect()
-            .await?,
+            .await
+            .inspect_err(|_| Progress::TunnelStartFailed.emit())?,
     );
-    tunnel.await_established(Duration::from_secs(20)).await?;
-    let mut listener = Listener::bind(socket)?;
+    Progress::TunnelHandshake.emit();
+    tunnel
+        .await_established(Duration::from_secs(20))
+        .await
+        .inspect_err(|error| handshake_failure(error).emit())?;
+    Progress::TunnelEstablished.emit();
+    let mut listener = Listener::bind(socket).inspect_err(|_| Progress::SocksBindFailed.emit())?;
     println!("{endpoints}");
     loop {
         let (stream, _) = listener.accept().await?;
@@ -87,6 +129,26 @@ pub async fn serve(
         tokio::spawn(async move {
             let _ = proxy(stream, &tunnel).await;
         });
+    }
+}
+
+#[test]
+fn fast_failures_reveal_only_the_failed_stage() {
+    let failure = registration_failure(&SessionError::GatewayNotFound("private".into()));
+    assert_eq!(
+        serde_json::to_value(failure).unwrap(),
+        "gateway_unavailable"
+    );
+    for (entry, exit, expected) in [
+        (false, false, Progress::TunnelHandshakeFailed),
+        (false, true, Progress::TunnelEntryFailed),
+        (true, false, Progress::TunnelExitFailed),
+    ] {
+        let failure = NotEstablished {
+            entry,
+            exit: Some(exit),
+        };
+        assert_eq!(handshake_failure(&failure), expected);
     }
 }
 

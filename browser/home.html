@@ -8,6 +8,7 @@
   <link rel="icon" href="chrome://branding/content/icon32.png">
   <link rel="stylesheet" href="chrome://browser/content/nym/home.css">
   <link rel="stylesheet" href="chrome://browser/content/nym/onboarding.css">
+  <script defer src="chrome://browser/content/nym/elapsed.js"></script>
   <script defer src="chrome://browser/content/nym/home.js"></script>
   <script defer src="chrome://browser/content/nym/sky.js"></script>
 </head>
@@ -15,11 +16,12 @@
   <main id="home" class="nym-scene" hidden>
     <div class="nym-waves" aria-hidden="true"></div>
     <h1 class="nym-brand"><img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"> Browser</h1>
-    <p id="intro" role="status"></p>
+    <p id="intro"><span id="message" role="status"></span><span class="nym-elapsed" role="timer" aria-label="Time elapsed"></span></p>
     <p id="error" role="alert" hidden></p>
     <button id="login" class="nym-primary">Log in with NymVPN</button>
     <button id="fallback" hidden>Use Mixnet</button>
     <button id="disconnect" hidden>Cancel</button>
+    <button id="log" aria-haspopup="dialog" title="View connection log" hidden>View log</button>
   </main>
   <main id="start" hidden>
     <h1 class="nym-brand"><img src="chrome://browser/content/nym/nym-wordmark.svg" alt="Nym"> Browser</h1>

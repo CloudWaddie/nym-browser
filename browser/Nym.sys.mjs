@@ -22,7 +22,21 @@ const errors = {
   gateway: "No Mixnet route responded. Try again to choose new gateways.",
   unavailable: "The route couldn’t be verified. Browsing is blocked.",
 };
-const routeSteps = new Set(["directory_missing", "selected", "automatic", "setup", "verifying"]);
+const routeSteps = new Set([
+  "directory_loading", "directory_pending", "directory_ready", "directory_failed", "directory_missing", "route_selecting",
+  "selected", "automatic", "route_mismatch", "bandwidth_opening", "bandwidth_starting",
+  "bandwidth_waiting", "setup", "mixnet_building", "mixnet_connecting", "mixnet_connected",
+  "mixnet_build_failed", "mixnet_connect_failed", "fast_starting", "fast_registering",
+  "fast_registered", "tunnel_starting", "tunnel_handshake", "tunnel_established",
+  "fast_start_failed", "fast_registration_failed", "tunnel_start_failed", "tunnel_handshake_failed",
+  "socks_bind_failed", "verifying", "socks_opening", "socks_retry", "socks_peer",
+  "socks_negotiating", "socks_connecting", "tls_handshake", "http_check", "probe_passed",
+  "socks_open_failed", "socks_peer_failed", "socks_negotiation_failed", "socks_connect_failed",
+  "tls_failed", "http_failed", "probe_timeout",
+  "gateway_socket", "gateway_unavailable", "gateway_timeout", "gateway_connect_failed",
+  "gateway_registration_failed", "gateway_auth_failed", "gateway_bandwidth_failed",
+  "topology_failed", "topology_timeout", "tunnel_entry_failed", "tunnel_exit_failed",
+]);
 const bandwidthFailures = new Set([
   "bandwidth_storage", "bandwidth_fetch", "bandwidth_timeout", "bandwidth_unavailable",
 ]);
@@ -130,6 +144,8 @@ class NymConnection {
   #listeners = new Set();
   #logListeners = new Set();
   #log = [];
+  #attemptStart;
+  #lastStep;
   #session = null;
   #code = "";
   #countries;
@@ -152,14 +168,34 @@ class NymConnection {
   }
 
   #record(event) {
-    this.#log.push(event);
+    const now = ChromeUtils.now();
+    if (event === "mixnet" || event === "fast") this.#attemptStart = this.#code ? now : undefined;
+    if (event === "checking") this.#attemptStart ??= now;
+    const elapsed = Math.min(9999, (now - (this.#attemptStart ?? now)) / 1000);
+    this.#log.push(Object.freeze({ event, elapsed }));
+    this.#lastStep = now;
+    if (event === "connected" || event === "cancelled" || event.startsWith("error-")) {
+      this.#attemptStart = undefined;
+    }
     if (this.#log.length > 64) this.#log.shift();
     this.#notifyLog();
   }
 
   clearLog() {
     this.#log.length = 0;
+    this.#lastStep = undefined;
+    this.#attemptStart = this.#state.phase === "connecting" && !this.#state.awaitingCode ? ChromeUtils.now() : undefined;
     this.#notifyLog();
+  }
+
+  get waitingSeconds() {
+    if (this.#lastStep === undefined || this.#state.phase !== "connecting" || this.#state.awaitingCode) return 0;
+    return Math.min(9999, Math.floor((ChromeUtils.now() - this.#lastStep) / 1000));
+  }
+
+  get connectingSeconds() {
+    if (!this.#state.status || this.#session?.started === undefined) return null;
+    return Math.min(9999, Math.floor((ChromeUtils.now() - this.#session.started) / 1000));
   }
 
   #notifyLog() {
@@ -171,6 +207,10 @@ class NymConnection {
   }
 
   #publish(phase, extra = {}) {
+    if (phase === "connecting" && !extra.awaitingCode) {
+      this.#session.started ??= ChromeUtils.now();
+      extra.status ??= "Checking your account…";
+    }
     this.#state = {
       mode: this.#state.mode, phase, authenticated: !!this.#code,
       remembered: this.#state.remembered,
@@ -510,7 +550,7 @@ class NymConnection {
             win.NymLogin?.follow?.(this, mode);
             this.#record("checking");
             await proc.stdin.write(profile + code + "\n");
-          } else if (message.authenticated === true && (session.code || this.#code)) {
+          } else if (message.authenticated === true && !session.authenticated && (session.code || this.#code)) {
             let remembered = this.#state.remembered;
             if (session.password) {
               try {
@@ -532,9 +572,19 @@ class NymConnection {
             session.authenticated = true;
             this.#record("authenticated");
             this.#record("preparing");
-            this.#publish("connecting", { mode, remembered });
-          } else if (session.authenticated && routeSteps.has(message.progress)) {
+            this.#publish("connecting", { mode, remembered, status: "Getting your access pass…" });
+          } else if ((session.authenticated && routeSteps.has(message.progress)) ||
+                     message.progress === "startup_timeout" || message.progress === "login_timeout") {
             this.#record(message.progress);
+            if (!session.address && !session.verifying) {
+              if (message.progress === "setup" && !session.routing) {
+                session.routing = true;
+                this.#publish("connecting", { status: `Connecting to ${mode === "mixnet" ? "Mixnet" : "Fast"}…` });
+              } else if (message.progress === "verifying") {
+                session.verifying = true;
+                this.#publish("connecting", { status: "Checking the connection…" });
+              }
+            }
           } else if (session.authenticated && message.countries) {
             this.#countries = message.countries;
           } else if (session.authenticated && privateRoute.test(message.ready)) {

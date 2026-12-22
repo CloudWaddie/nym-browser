@@ -28,7 +28,7 @@ export class Motion {
   #reduced;
   #sampling;
   #monitor;
-  #online = false;
+  #active = false;
 
   constructor(win) {
     this.#win = win;
@@ -53,7 +53,7 @@ export class Motion {
     }
     win.addEventListener("unload", () => {
       this.stop();
-      this.#online = false;
+      this.#active = false;
       this.watchHome();
       Services.prefs.removeObserver(enabledPref, refresh);
       Services.obs.removeObserver(refresh, "nym-motion-fallback");
@@ -93,7 +93,7 @@ export class Motion {
     const win = this.#win;
     if (this.#sampling) win.cancelAnimationFrame(this.#sampling);
     if (this.#monitor) win.clearTimeout(this.#monitor);
-    if (!this.#online || !this.enabled || !this.#visible() ||
+    if (!this.#active || !this.enabled || !this.#visible() ||
         win.gBrowser.currentURI.spec !== "about:mullvad-browser") return;
     let previous, misses = 0, frames = 0;
     const sample = now => {
@@ -128,7 +128,9 @@ export class Motion {
 
   update(state, previous) {
     const { phase, mode, authenticated } = state;
-    this.#online = phase === "connected";
+    const connecting = phase === "connecting" && !state.awaitingCode;
+    this.#win.document.documentElement.toggleAttribute("nym-connecting", connecting);
+    this.#active = phase === "connected" || connecting;
     if (!authenticated && sky) {
       sky = null;
       this.#win.dispatchEvent(new this.#win.Event("NymMotionChange"));
@@ -164,7 +166,10 @@ export class Motion {
       }
       return;
     }
-    if (phase === previous?.phase && mode === previous.mode) return;
+    if (phase === previous?.phase && mode === previous.mode) {
+      if (previous.awaitingCode && connecting) this.watchHome();
+      return;
+    }
     this.watchHome();
     this.#preview?.();
     this.stop();
@@ -275,10 +280,12 @@ export class Motion {
     const origin = this.#origin;
     this.#origin = null;
     const events = { capture: true, signal };
+    const inLog = () => win.document.querySelector("#nym-log-frame");
     win.addEventListener("pointerdown", event => {
-      if (!dialog.contains(event.target)) close();
+      if (!dialog.contains(event.target) && !inLog()) close();
     }, events);
     win.addEventListener("keydown", event => {
+      if (inLog()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -290,7 +297,7 @@ export class Motion {
       }
     }, events);
     win.addEventListener("focusin", event => {
-      if (!dialog.contains(event.target)) close();
+      if (!dialog.contains(event.target) && !inLog()) close();
     }, events);
     const canvas = dialog.querySelector("canvas");
     let worker, playing = false;
@@ -300,7 +307,7 @@ export class Motion {
       if (landing) worker = null;
       this.stop();
       close();
-      if (!preview && this.#visible() && !win.gURLBar.focused &&
+      if (!preview && !inLog() && this.#visible() && !win.gURLBar.focused &&
           win.gBrowser.currentURI.spec === "about:mullvad-browser") {
         win.gURLBar.focus();
       }
@@ -318,6 +325,7 @@ export class Motion {
       worker?.postMessage("stop");
       canvas.hidden = controls.hidden = true;
       delete dialog.dataset.playing;
+      delete dialog.dataset.waiting;
       if (preview) dialog.querySelector("#nym-detail").textContent = this.#staticReason() || "Preview paused.";
       signal.removeEventListener("abort", cancel);
     };
@@ -345,6 +353,7 @@ export class Motion {
         if (this.#cancel !== cancel) return;
         if (data === "done") {
           if (preview) finish();
+          else dialog.dataset.waiting = "";
         } else {
           playing = true;
           canvas.hidden = false;

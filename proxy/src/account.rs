@@ -1,3 +1,4 @@
+use crate::Progress;
 use anyhow::{Context, Result, ensure};
 use bip39::Mnemonic;
 use nym_bandwidth_controller::{
@@ -156,6 +157,7 @@ impl Account {
         let mnemonic =
             Mnemonic::parse(self.account.get_mnemonic().as_str()).map_err(|_| "bandwidth")?;
         let keys = derive_ecash_keypair(mnemonic).map_err(|_| "bandwidth")?;
+        Progress::BandwidthOpening.emit();
         let fetcher = VpnApiCredentialFetcher::new(
             self.api.clone(),
             self.account.id(),
@@ -169,6 +171,7 @@ impl Account {
         let storage = PersistentStorage::new(self.data.join("tickets.sqlite"), None)
             .await
             .map_err(|_| "bandwidth_storage")?;
+        Progress::BandwidthStarting.emit();
         let controller = BandwidthController::new(storage).with_config(BandwidthControllerConfig {
             managed_ticket_types: types.clone(),
             ..Default::default()
@@ -177,6 +180,7 @@ impl Account {
         tokio::spawn(controller.run(ShutdownToken::new_from_tokio_token(cancel)));
         timeout(Duration::from_secs(120), async {
             sender.set_credential_fetcher(Arc::new(fetcher)).await?;
+            Progress::BandwidthWaiting.emit();
             sender.wait_for_ticketbooks(types).await
         })
         .await

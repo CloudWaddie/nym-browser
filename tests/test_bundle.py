@@ -206,19 +206,63 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(
                     json.loads(proc.stdout.readline()), {"authenticated": True}
                 )
-                for stage in (
-                    "selected" if mode == "mixnet" else "automatic",
-                    "setup",
-                    "verifying",
-                ):
+                steps = []
+                while True:
                     progress = json.loads(proc.stdout.readline())
-                    if (
-                        mode == "fast"
-                        and stage == "automatic"
-                        and progress == {"progress": "directory_missing"}
-                    ):
-                        progress = json.loads(proc.stdout.readline())
-                    self.assertEqual(progress, {"progress": stage})
+                    self.assertEqual(set(progress), {"progress"})
+                    steps.append(progress["progress"])
+                    if steps[-1] == "probe_passed":
+                        break
+                directory = [
+                    "directory_loading",
+                    "directory_missing"
+                    if mode == "fast" and "directory_missing" in steps
+                    else "directory_ready",
+                    "route_selecting",
+                    "selected" if mode == "mixnet" else "automatic",
+                ]
+                self.assertEqual([s for s in steps if s in directory], directory)
+                self.assertLess(steps.index(directory[-1]), steps.index("verifying"))
+                startup = (
+                    [
+                        "mixnet_building",
+                        "mixnet_connecting",
+                        *(["gateway_socket"] if "gateway_socket" in steps else []),
+                        "mixnet_connected",
+                    ]
+                    if mode == "mixnet"
+                    else [
+                        "fast_starting",
+                        "fast_registering",
+                        "fast_registered",
+                        "tunnel_starting",
+                        "tunnel_handshake",
+                        "tunnel_established",
+                    ]
+                )
+                self.assertEqual(
+                    [
+                        s
+                        for s in steps
+                        if s not in directory and s != "directory_pending"
+                    ],
+                    [
+                        "bandwidth_opening",
+                        "bandwidth_starting",
+                        "bandwidth_waiting",
+                        "setup",
+                        *startup,
+                        "verifying",
+                        "socks_opening",
+                        *(["socks_retry"] if "socks_retry" in steps else []),
+                        "socks_peer",
+                        "socks_negotiating",
+                        "socks_connecting",
+                        "tls_handshake",
+                        "http_check",
+                        "probe_passed",
+                    ],
+                )
                 status = json.loads(proc.stdout.readline())
                 self.assertIn("ready", status)
                 path = Path(urlparse(status["ready"]).path)
