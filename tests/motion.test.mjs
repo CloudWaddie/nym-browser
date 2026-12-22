@@ -49,7 +49,7 @@ async function launch(profile = new Map(), cores = 8, ram = 16) {
   const module = new vm.SourceTextModule(source, { context: vm.createContext({ Services: { prefs, obs, sysinfo } }) });
   await module.link(() => {});
   await module.evaluate();
-  return function open({ hardware = true, reduced = false, hidden = false } = {}) {
+  return function open({ hardware = true, reduced = false, hidden = false, windowUtils } = {}) {
     const workers = [], ripples = [], arcs = [], frames = [];
     const attributes = new Set();
     const media = Object.assign(new EventTarget(), { matches: reduced });
@@ -60,7 +60,7 @@ async function launch(profile = new Map(), cores = 8, ram = 16) {
       requestAnimationFrame: fn => frames.push(fn),
       cancelAnimationFrame: () => frames.pop(),
       clearTimeout() {},
-      windowUtils: { layerManagerType: hardware ? "WebRender" : "WebRender (Software)" },
+      windowUtils: windowUtils ?? { layerManagerType: hardware ? "WebRender" : "WebRender (Software)" },
       document: Object.assign(new EventTarget(), {
         hidden, hasFocus: () => true, documentElement: {
           toggleAttribute(name, on) { if (on) attributes.add(name); else attributes.delete(name); },
@@ -91,6 +91,38 @@ async function launch(profile = new Map(), cores = 8, ram = 16) {
     return { motion, win, workers, ripples, arcs, prefs, media, frames };
   };
 }
+
+test("both accelerated WebRender backends enable connection motion and Replay", async () => {
+  const open = await launch();
+  for (const layerManagerType of ["WebRender", "WebRender Layer Compositor"]) {
+    const { motion, win, workers } = open({ windowUtils: { layerManagerType } });
+    assert.ok(win.document.documentElement.hasAttribute("nym-motion"), layerManagerType);
+    const progress = view();
+    motion.play(progress);
+    assert.equal(workers[0].data.sustain, true);
+    progress.close();
+    motion.replay();
+    assert.equal(win.preview.dialog.querySelector("#nym-detail").textContent, "Your route won’t change.");
+    assert.equal(workers[1].data.sustain, false);
+  }
+});
+
+test("software, unknown and unavailable backends keep motion and Replay static", async () => {
+  const open = await launch();
+  const backends = [
+    "WebRender (Software)", "WebRender (Software D3D11)", "WebRender (Software OpenGL)",
+    "WebRender Layer Compositor (Software)", "WebRender Unknown", "Basic", "None",
+  ].map(layerManagerType => ({ layerManagerType }));
+  backends.push({}, { get layerManagerType() { throw new Error("No renderer"); } });
+  for (const windowUtils of backends) {
+    const { motion, win, workers } = open({ windowUtils });
+    assert.equal(motion.enabled, false);
+    motion.play(view());
+    motion.replay();
+    assert.equal(workers.length, 0);
+    assert.equal(win.preview.dialog.querySelector("#nym-detail").textContent, "Hardware acceleration is unavailable.");
+  }
+});
 
 test("only ready consumes first use; another window shares the launch but replay does not", async () => {
   const profile = new Map();
@@ -290,9 +322,12 @@ function home() {
 const ready = { phase: "connected", mode: "mixnet", change: "connect", authenticated: true };
 
 test("software, low memory, low core count, reduced motion and opt-out allocate no scene or worker", async () => {
+  const windowUtils = { layerManagerType: "WebRender Layer Compositor" };
   for (const [cores, ram, options, on] of [
     [8, 16, { hardware: false }, true], [8, 4, {}, true], [2, 8, {}, true],
     [8, 16, { reduced: true }, true], [8, 16, {}, false],
+    [8, 4, { windowUtils }, true], [2, 8, { windowUtils }, true],
+    [8, 16, { windowUtils, reduced: true }, true], [8, 16, { windowUtils }, false],
   ]) {
     const open = await launch(new Map([[enabled, on]]), cores, ram);
     const { motion, frames, workers } = open(options);
