@@ -186,6 +186,20 @@ body:has(#home:not([hidden], .nym-scene, .nym-busy)) {
 @media (max-height: 440px) {
   body:has(#home:not([hidden], .nym-busy)) { padding-block: 14px; }
   #home:not(.nym-busy) :is(.nym-brand, p) { margin-bottom: 16px; }
-  body:has(#start:not([hidden])) { padding-block: 42px 16px; }
+  body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) { padding-block: 42px 16px; }
   #start .nym-brand { margin-bottom: 18px; }
+}
+@media (max-width: 400px) {
+  body { padding-inline: 12px; grid-template-columns: minmax(0, 1fr); }
+  #home .nym-brand, #start .nym-brand { font-size: clamp(22px, 8vw, 32px); }
+  #settings { top: 4px; inset-inline-end: 4px; }
+  #search { font-size: 14px; padding-inline: 10px; gap: 8px; }
+  #search::before, #route::before, #route::after { flex: none; }
+  #route { max-width: 100%; }
+}
+@media (max-height: 260px) {
+  body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) { padding-block: 44px 8px; }
+  #start .nym-brand { margin-bottom: 10px; }
+  #search { min-height: 40px; padding-block: 6px; }
+  #route { margin-top: 8px; }
 }

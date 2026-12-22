@@ -65,11 +65,14 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   color-scheme: dark;
   position: fixed;
   box-sizing: border-box;
+  width: auto;
+  height: auto;
   margin: 0;
   max-width: none;
   max-height: none;
   border: 0;
-  padding: 32px 24px;
+  padding: 0 24px;
+  container-type: size;
   color: #f7faf8;
   font: 15px/1.45 system-ui, sans-serif;
   overflow-y: auto;
@@ -83,6 +86,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   margin: auto;
   text-align: center;
 }
+.nym-login-body, #nym-signin:not([data-playing]) .nym-result { padding-block: 32px; }
 #nym-signin .nym-brand { margin-bottom: 34px; }
 .nym-code-label {
   display: flex;
@@ -185,8 +189,8 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   line-height: 1.5;
   max-width: 336px;
 }
-@media (max-height: 525px) {
-  #nym-signin { padding-block: 8px; }
+@container (height < 500px) {
+  .nym-login-body, #nym-signin:not([data-playing]) .nym-result { padding-block: 8px; }
   #nym-signin .nym-brand { font-size: 32px; margin-bottom: 18px; }
   #nym-signin #nym-submit { margin-top: 15px; }
   #nym-signin[data-step="error"] .nym-orbit {
@@ -195,9 +199,17 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
     margin-bottom: 12px;
   }
 }
-@media (max-height: 525px) and (min-width: 480px) {
-  #nym-signin:has(#nym-remember:checked) {
-    & .nym-brand { display: none; }
+@container (height < 680px) {
+  #nym-signin :where(.nym-login-body:has(#nym-remember:checked)) {
+    padding-block: 10px;
+    & .nym-brand { font-size: 32px; margin-bottom: 16px; }
+    & input[type="password"] { height: 42px; }
+    & :is(#nym-passwords, #nym-submit, #nym-remember-label) { margin-top: 12px; }
+    & #nym-login-note { margin-block: 10px 2px; }
+  }
+}
+@container (height < 550px) and (width >= 388px) {
+  .nym-login-body:has(#nym-remember:checked) {
     & #nym-passwords:not([hidden]) {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -207,13 +219,18 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
     & #nym-login-note { line-height: 1.35; }
   }
 }
-@media (max-height: 720px) {
-  #nym-signin:has(#nym-remember:checked) {
-    padding-block: 10px;
-    & .nym-brand { font-size: 32px; margin-bottom: 16px; }
-    & input[type="password"] { height: 42px; }
-    & :is(#nym-passwords, #nym-submit, #nym-remember-label) { margin-top: 12px; }
-    & #nym-login-note { margin-block: 10px 2px; }
+@container (height < 490px) {
+  #nym-signin:has(#nym-remember:checked) .nym-brand { height: 0; margin: 0; visibility: hidden; }
+}
+@container (height < 435px) {
+  #nym-signin .nym-login-body {
+    padding-block: 6px;
+    & .nym-code-label { margin-bottom: 5px; }
+    & input[type="password"] { height: 38px; }
+    & #nym-passwords input { margin-top: 5px; }
+    & :is(#nym-meter, #nym-passwords, #nym-submit, #nym-remember-label, #nym-code-error) { margin-top: 7px; }
+    & #nym-login-note { max-width: 100%; margin-block: 6px 0; line-height: 1.3; }
+    & #nym-back-login { padding-block: 4px; }
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -313,6 +330,17 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   font: 500 clamp(24px, 5vw, 32px)/1.2 NymSpace, sans-serif;
   letter-spacing: -.035em;
 }
+@container (height < 400px) {
+  #nym-signin[data-step="error"] .nym-result h2 { font-size: 24px; }
+  #nym-signin .nym-result #nym-retry:not([hidden]) { margin-top: 14px; }
+  #nym-signin:not([data-playing]) .nym-result :is(#nym-cancel, #nym-progress-log):not([hidden]) { margin-top: 10px; }
+}
+@container (height < 350px) {
+  #nym-signin[data-step="error"] .nym-orbit { display: none; }
+}
+@container (height < 270px) {
+  #nym-signin .nym-orbit { display: none; }
+}
 #nym-signin:is([data-step="checking"], [data-step="routing"]):not([data-playing]) h2 {
   font-size: clamp(18px, 4.8vw, 25px);
   letter-spacing: -.02em;
@@ -374,6 +402,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  overflow: clip;
   animation: nym-dissolve .44s ease-out both;
 }
 #nym-signin .nym-dissolve > div { position: absolute; box-sizing: border-box; }
@@ -498,6 +527,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   pointer-events: none;
 }
 #nym-fold canvas { width: 100%; height: 100%; }
+#nym-fold canvas, #nym-signin canvas, #nym-mode-warp[data-mode="mixnet"] { object-fit: cover; }
 #nym-arrival {
   box-shadow: 0 0 0 2px #f6fffc, 0 0 5px 3px #abffdd,
               0 0 16px 5px #23ffad, 0 0 46px 12px #00ee9d94;
