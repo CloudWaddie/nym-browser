@@ -60,7 +60,39 @@ body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) {
   background: #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
   padding-bottom: max(32px, 22vh);
 }
+body:has(#home:not([hidden], .nym-scene, .nym-busy)) {
+  background: linear-gradient(#05131588, #051315b8), #0d2025 url("chrome://browser/content/nym/aurora.webp") center 65% / cover;
+}
 #start { width: min(100%, 560px); }
+:root[nym-motion]:not([nym-paused], :-moz-window-inactive) #home.nym-busy:not(.nym-scene) .nym-waves {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  z-index: -1;
+  mask-image: linear-gradient(black 32%, transparent 62%),
+    radial-gradient(ellipse max(200px, 24vw) 24vh at 50% 42%, #0003 38%, black);
+  mask-composite: intersect;
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    inset: -3% 1% 32%;
+    background: url("chrome://browser/content/nym/sky-points.webp") center / 100% 100%,
+      url("chrome://browser/content/nym/sky-braid.webp") center / 100% 100%;
+    animation: nym-stream 9s infinite ease-in-out;
+  }
+  &::after {
+    background-image: url("chrome://browser/content/nym/sky-stars.webp"),
+      url("chrome://browser/content/nym/sky-weave.webp");
+    animation: nym-stream 7s -3s infinite ease-in-out reverse;
+  }
+}
+@keyframes nym-stream {
+  0%, 100% { transform: translate(-8%, 4%) skewX(-7deg); opacity: .45; }
+  25% { transform: translate(-2%, -6%) skewX(3deg); opacity: .83; }
+  50% { transform: translate(8%, -2%) skewX(7deg); opacity: .6; }
+  75% { transform: translate(2%, 7%) skewX(-3deg); opacity: .24; }
+}
 :root[nym-motion] #home.nym-switching:not([hidden]) {
   position: fixed;
   left: 24px;
@@ -152,6 +184,8 @@ body:has(#start:not([hidden]), #home.nym-busy:not(.nym-scene)) {
   #start:not([hidden]) #route { animation-delay: .1s; }
 }
 @media (max-height: 440px) {
+  body:has(#home:not([hidden], .nym-busy)) { padding-block: 14px; }
+  #home:not(.nym-busy) :is(.nym-brand, p) { margin-bottom: 16px; }
   body:has(#start:not([hidden])) { padding-block: 42px 16px; }
   #start .nym-brand { margin-bottom: 18px; }
 }

@@ -245,6 +245,7 @@ export class Motion {
     });
     for (const key of ["brand", "field", "submit"]) {
       const box = origin[key];
+      if (!box.width || !box.height) continue;
       const item = key === "brand"
         ? template.querySelector(".nym-brand").cloneNode(true)
         : doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
@@ -349,7 +350,7 @@ export class Motion {
         ? [(origin.x - rect.left) / rect.width, (origin.y - rect.top) / rect.height]
         : [1184/1920, (533-132)/948];
       this.#ignite(dialog, point, !short && !preview && origin, rect);
-      worker = this.#render(canvas, { point, short }, data => {
+      worker = this.#render(canvas, { point, short, sustain: !preview }, data => {
         if (this.#cancel !== cancel) return;
         if (data === "done") {
           if (preview) finish();

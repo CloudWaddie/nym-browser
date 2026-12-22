@@ -186,9 +186,26 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   max-width: 336px;
 }
 @media (max-height: 525px) {
-  #nym-signin { padding-block: 14px; }
+  #nym-signin { padding-block: 8px; }
   #nym-signin .nym-brand { font-size: 32px; margin-bottom: 18px; }
   #nym-signin #nym-submit { margin-top: 15px; }
+  #nym-signin[data-step="error"] .nym-orbit {
+    width: 104px;
+    height: 104px;
+    margin-bottom: 12px;
+  }
+}
+@media (max-height: 525px) and (min-width: 480px) {
+  #nym-signin:has(#nym-remember:checked) {
+    & .nym-brand { display: none; }
+    & #nym-passwords:not([hidden]) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 10px;
+    }
+    & #nym-password-label { grid-column: 1 / -1; }
+    & #nym-login-note { line-height: 1.35; }
+  }
 }
 @media (max-height: 720px) {
   #nym-signin:has(#nym-remember:checked) {
@@ -376,7 +393,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
 }
 @keyframes nym-dissolve {
   from { opacity: .92; }
-  to { opacity: 0; transform: translateY(-6px); visibility: hidden; }
+  to { opacity: 0; visibility: hidden; }
 }
 #nym-signin canvas:not([hidden]) {
   position: absolute;
@@ -388,7 +405,8 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
 }
 @keyframes nym-open { from { opacity: 0; } }
 :root[nym-motion]:not([nym-paused], :-moz-window-inactive) {
-  & :is(body:has(> #home.nym-busy:not([hidden])), #nym-signin[data-waiting]) {
+  & :is(body:has(> #home.nym-busy:not([hidden])), #nym-signin[data-waiting],
+        #nym-signin:is([data-step="checking"], [data-step="routing"]):not([data-playing])) {
     &::before, &::after {
       content: "";
       position: fixed;
@@ -412,7 +430,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
       animation-duration: 5.8s;
     }
   }
-  & #nym-signin[data-waiting]::before, & #nym-signin[data-waiting]::after { position: absolute; }
+  & #nym-signin::before, & #nym-signin::after { position: absolute; }
 }
 @keyframes nym-current {
   from { transform: scale(.94, .92) skewX(-5deg); opacity: .22; }

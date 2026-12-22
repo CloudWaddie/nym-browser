@@ -93,7 +93,8 @@ While connecting, the address bar pulses green and light flows across the
 waiting page. A still outline replaces the pulse when motion is off.
 Browsing stays blocked until the route is verified.
 The first connection in a profile shows the full animation. On later
-launches, the first connection uses a short version. If the route is
+launches, the first connection uses a short version. The particle wave
+or spiral keeps moving until verification finishes. If the route is
 ready sooner, the animation ends early. You can browse immediately.
 **Skip** or **Esc** skips just the animation;
 **Don’t show again** turns off decorative Nym motion across windows.

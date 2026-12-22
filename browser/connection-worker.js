@@ -3,11 +3,11 @@ const triangle = new Float32Array([-1, -1, 3, -1, -1, 3]);
 const lens = `
 precision highp float;
 uniform vec2 size, center;
-uniform float time, warp, star, fold;
+uniform float time, warp, star, fold, flow;
 
 float bell(float x) { return 1. / (1. + x*x); }
 float spiral(vec2 uv) {
-  float t = time - 2.35;
+  float t = time - 2.35 + flow;
   float rise = smoothstep(2., 4., time);
   float aperture = .18 + .19*rise + 1.22*smoothstep(4.35, 6.15, time);
   uv /= vec2(980. - 390.*fold, 610. - 571.*fold);
@@ -63,7 +63,8 @@ void main() {
   vec2 pos;
   float radius;
   if (layer < 0.) {
-    pos = vec2((u*1.16-.08)*1920. + 22.*cos(5.*z + .4*time) + 15.*time*(seed-.5),
+    float drift = 15.*time*(seed-.5)/(1920.*1.16);
+    pos = vec2((fract(u + drift)*1.16-.08)*1920. + 22.*cos(5.*z + .4*time),
                z*1080. + 47.*sin(.4*time + 5.*u + 3.*seed));
     float size = pow(seed,10.);
     radius = .65 + 1.24*seed + size*5.;
@@ -72,6 +73,7 @@ void main() {
   } else {
     float depth = (z - .54)*2.;
     u += .07*depth + .07*sin(5.*z + .7*t) + .082*sin(6.3*z + .4*t) - .041*t;
+    u = mod(u + 1.52, 3.04) - 1.52;
     float x = u*1020.*(1. + .30*depth) + 50.*sin(3.*z + 2.*u + .7*t + layer*2.) + 27.*depth;
     float phase = 3.1*u + 4.25*z + .68*t + 3.45*layer;
     float y = 103.*sin(phase) + 57.*sin(5.9*u - 3.*z - .7*t + 2.*layer)
@@ -198,14 +200,14 @@ function random(index) {
 
 onmessage = ({ data }) => {
   if (data === "stop") return close();
-  const { surface: canvas, short, point = [.5, .48], mode, width } = data;
+  const { surface: canvas, short, sustain, point = [.5, .48], mode, width } = data;
   const gl = canvas.getContext("webgl", {
     antialias: false, depth: false, failIfMajorPerformanceCaveat: true,
   });
   if (!gl) return postMessage("static");
   canvas.addEventListener("webglcontextlost", () => postMessage("static"));
   const fast = mode === "fast";
-  const background = !fast && program(gl, quad, lens, triangle, ["size", "center", "time", "warp", "star", "fold"]);
+  const background = !fast && program(gl, quad, lens, triangle, ["size", "center", "time", "warp", "star", "fold", "flow"]);
   const finish = program(gl, quad, develop, triangle,
     ["size", "time", "crowd", "fold", "flash", "arrival", "quick", "switching", "arc"]);
   const dust = fast ? 0 : 5100;
@@ -258,7 +260,7 @@ onmessage = ({ data }) => {
   }
   resize(width >= 1200 ? 1920 : 960);
   const end = mode ? fast ? 1.01 : 4.52 : short ? .82 : 7.63;
-  let landing, target = 817, scene = 0;
+  let landing, target = 817, scene = 0, flow = 0;
   function draw(elapsed) {
     const age = landing === undefined ? 0 : elapsed-landing;
     const arrival = landing === undefined ? 0 : (short ? .82 : 8.97)+age;
@@ -276,9 +278,11 @@ onmessage = ({ data }) => {
         : smooth(2.24,3.54,t)*(1-smooth(4.48,5.88,t));
       const move = short ? 1 : smooth(1.34,2.74,t);
       const drift = smooth(2.7,4.7,t);
-      const x = point[0]*1920*(1-move) + 960*move + 47*Math.sin(1.27*(t-2.74))*drift;
-      const y = (132+point[1]*948)*(1-move) + 587*move - 47*Math.sin(Math.PI*move) + 36*Math.sin(2.05*t)*drift;
+      const clock = t + flow;
+      const x = point[0]*1920*(1-move) + 960*move + 47*Math.sin(1.27*(clock-2.74))*drift;
+      const y = (132+point[1]*948)*(1-move) + 587*move - 47*Math.sin(Math.PI*move) + 36*Math.sin(2.05*clock)*drift;
       const base = background(2,t);
+      gl.uniform1f(base.flow,flow);
       gl.uniform2f(base.size,resolution,resolution/2);
       gl.uniform2f(base.center,x+(target-x)*fold,y+(98-y)*fold);
       gl.uniform1f(base.fold,fold);
@@ -286,7 +290,7 @@ onmessage = ({ data }) => {
       gl.uniform1f(base.star,short ? 1-smooth(1.18,1.44,arrival) : 1-smooth(5.65,6.44,t));
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.enable(gl.BLEND);
-      const dots = field(4,t);
+      const dots = field(4,clock);
       gl.uniform1f(dots.scale,resolution/1920);
       gl.uniform1f(dots.target,target);
       gl.uniform1f(dots.dust,mode ? .55*crowd : short ? .51*(1-fold)
@@ -312,15 +316,16 @@ onmessage = ({ data }) => {
     gl.uniform1f(output.arc,fast ? smooth(0,1.01,p) : -1);
     gl.drawArrays(gl.TRIANGLES,0,3);
   }
-  let start, previous, request, misses = 0;
-  let interval = 1000/60;
+  let start, previous, request, lastWaitFrame, misses = 0;
+  let interval = 1000/60, waitMisses = 0, backoffUntil = 0;
   function frame(now) {
     request = null;
     start ??= now;
     const elapsed = (now - start)/1000;
     const gap = now - (previous ?? now);
     if (gap > 4) interval = Math.min(interval, gap);
-    const limit = low ? 42 : Math.max(12, interval*1.65);
+    const budget = Math.max(12, interval*1.65);
+    const limit = low ? 42 : budget;
     misses = gap > limit ? misses + 1 : Math.max(0, misses - 1);
     previous = now;
     if (misses >= 4) {
@@ -329,14 +334,32 @@ onmessage = ({ data }) => {
       resize(low ? 576 : 960);
       misses = 0;
     }
-    if (landing === undefined) scene = Math.min(elapsed,end);
+    if (landing === undefined && low && lastWaitFrame) {
+      if (now >= backoffUntil) {
+        waitMisses = gap > budget ? waitMisses + 1 : Math.max(0, waitMisses - 1);
+        if (waitMisses >= 4) {
+          backoffUntil = now + 3000;
+          waitMisses = 0;
+        }
+      }
+      if (now < backoffUntil && now - lastWaitFrame < 32) {
+        request = requestAnimationFrame(frame);
+        return;
+      }
+    }
+    if (landing === undefined) {
+      scene = Math.min(elapsed,end);
+      flow = Math.max(0,elapsed-end);
+    }
     draw(elapsed);
     if (!elapsed) postMessage("playing");
-    if (landing === undefined ? elapsed < end : elapsed-landing < (short ? .78 : 2.16)) {
-      request = requestAnimationFrame(frame);
-    } else {
-      postMessage(landing === undefined ? "done" : "landed");
+    if (landing === undefined && elapsed >= end) {
+      if (!lastWaitFrame) postMessage("done");
+      if (!sustain) return;
+      lastWaitFrame = now;
     }
+    if (landing !== undefined && elapsed-landing >= (short ? .78 : 2.16)) return postMessage("landed");
+    request = requestAnimationFrame(frame);
   }
   request = requestAnimationFrame(frame);
   onmessage = ({data}) => {
