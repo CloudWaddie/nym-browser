@@ -418,14 +418,48 @@ test("live cuts sustain motion for minutes and fold from the current frame only 
     for (let i = 0; i < 120*60; i++) tick();
     assert.deepEqual(messages, ["playing", "done"]);
     const wait = flow.filter(t => t > 0);
-    assert.ok(wait.length > 3000 && wait.length < 3700);
-    assert.ok(wait.every((t, i) => !i || (t > wait[i-1] && t - wait[i-1] < .05)));
+    assert.equal(wait.length, Math.ceil((120 - (short ? .82 : 7.63))*60) - 1);
+    assert.ok(wait.every((t, i) => !i || Math.abs(t - wait[i-1] - 1/60) < 1e-9));
     assert.ok(wait.at(-1) > 112);
     send({ target: .46 });
     for (let i = 0; frames.length && i < 140; i++) tick();
     assert.equal(flow.at(-1), wait.at(-1));
     assert.deepEqual(messages, ["playing", "done", "landed"]);
     assert.equal(frames.length, 0);
+  }
+});
+
+test("high-refresh waits back off only under sustained load and recover at display pace", () => {
+  for (const hz of [90, 120, 144, 165, 240]) {
+    const { start, frames, sizes, flow, messages } = renderer();
+    const send = start(false, { sustain: true, width: 1920 });
+    let time = 0;
+    const tick = (gap = 1000/hz) => frames.shift()(time += gap);
+    for (let i = 0; i < 10*hz; i++) tick();
+    assert.deepEqual(messages, ["playing", "done"]);
+    assert.equal(flow.length, 10*hz);
+    assert.deepEqual(sizes, [1920]);
+    for (let i = 0; i < 4; i++) tick(25);
+    assert.deepEqual(sizes, [1920, 960]);
+    const medium = flow.length;
+    for (let i = 0; i < hz; i++) tick();
+    assert.equal(flow.length - medium, hz);
+    for (let i = 0; i < 4; i++) tick(25);
+    assert.deepEqual(sizes, [1920, 960, 576]);
+    for (let i = 0; i < 4; i++) tick(25);
+    const low = flow.length;
+    for (let i = 0; i < hz; i++) tick();
+    assert.ok(flow.length - low >= 25 && flow.length - low <= 32);
+    for (let i = 0; i < 2*hz; i++) tick();
+    const recovered = flow.length;
+    for (let i = 0; i < hz; i++) tick();
+    assert.equal(flow.length - recovered, hz);
+    for (let i = 0; i < 4; i++) tick(25);
+    send({ target: .46 });
+    const landing = flow.length;
+    for (let i = 0; i < hz; i++) tick();
+    assert.equal(flow.length - landing, hz);
+    send("stop");
   }
 });
 

@@ -317,14 +317,15 @@ onmessage = ({ data }) => {
     gl.drawArrays(gl.TRIANGLES,0,3);
   }
   let start, previous, request, lastWaitFrame, misses = 0;
-  let interval = 1000/60;
+  let interval = 1000/60, waitMisses = 0, backoffUntil = 0;
   function frame(now) {
     request = null;
     start ??= now;
     const elapsed = (now - start)/1000;
     const gap = now - (previous ?? now);
     if (gap > 4) interval = Math.min(interval, gap);
-    const limit = low ? 42 : Math.max(12, interval*1.65);
+    const budget = Math.max(12, interval*1.65);
+    const limit = low ? 42 : budget;
     misses = gap > limit ? misses + 1 : Math.max(0, misses - 1);
     previous = now;
     if (misses >= 4) {
@@ -333,11 +334,20 @@ onmessage = ({ data }) => {
       resize(low ? 576 : 960);
       misses = 0;
     }
-    if (landing === undefined) {
-      if (lastWaitFrame && now - lastWaitFrame < 32) {
+    if (landing === undefined && low && lastWaitFrame) {
+      if (now >= backoffUntil) {
+        waitMisses = gap > budget ? waitMisses + 1 : Math.max(0, waitMisses - 1);
+        if (waitMisses >= 4) {
+          backoffUntil = now + 3000;
+          waitMisses = 0;
+        }
+      }
+      if (now < backoffUntil && now - lastWaitFrame < 32) {
         request = requestAnimationFrame(frame);
         return;
       }
+    }
+    if (landing === undefined) {
       scene = Math.min(elapsed,end);
       flow = Math.max(0,elapsed-end);
     }
