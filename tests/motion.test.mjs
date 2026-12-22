@@ -51,6 +51,7 @@ async function launch(profile = new Map(), cores = 8, ram = 16) {
   await module.evaluate();
   return function open({ hardware = true, reduced = false, hidden = false } = {}) {
     const workers = [], ripples = [], arcs = [], frames = [];
+    const attributes = new Set();
     const media = Object.assign(new EventTarget(), { matches: reduced });
     const win = Object.assign(new EventTarget(), {
       Event, AbortController, matchMedia: () => media,
@@ -61,7 +62,10 @@ async function launch(profile = new Map(), cores = 8, ram = 16) {
       clearTimeout() {},
       windowUtils: { layerManagerType: hardware ? "WebRender" : "WebRender (Software)" },
       document: Object.assign(new EventTarget(), {
-        hidden, hasFocus: () => true, documentElement: { toggleAttribute() {} },
+        hidden, hasFocus: () => true, documentElement: {
+          toggleAttribute(name, on) { if (on) attributes.add(name); else attributes.delete(name); },
+          hasAttribute: name => attributes.has(name),
+        },
         getElementById: id => id === "tabbrowser-tabbox" ? { append: arc => arcs.push(arc) } :
           { animate: (_, opts) => { ripples.push(opts); return { cancel() {} }; } },
         createElementNS: (_, tag) => ({
@@ -123,6 +127,55 @@ test("only ready consumes first use; another window shares the launch but replay
   assert.equal(again.workers[1].data.short, true);
   finish();
   assert.ok(quick.signal.aborted && again.workers[1].stopped);
+});
+
+test("the URL bar follows the attempt, not login input, an animation timer or a replay", async () => {
+  for (const mode of ["mixnet", "fast"]) {
+    const open = await launch();
+    const { win, motion, workers, media, prefs } = open();
+    const root = win.document.documentElement;
+    const busy = { phase: "connecting", mode };
+    const prompt = { ...busy, awaitingCode: true };
+    motion.update(prompt);
+    assert.ok(!root.hasAttribute("nym-connecting"));
+    motion.update(busy, prompt);
+    assert.ok(root.hasAttribute("nym-connecting"));
+    const login = view();
+    const finish = motion.play(login);
+    workers[0].onmessage({ data: "playing" });
+    workers[0].onmessage({ data: "done" });
+    assert.ok("waiting" in login.dialog.dataset);
+    const auth = { ...busy, authenticated: true };
+    motion.update(auth, busy);
+    assert.ok(root.hasAttribute("nym-connecting") && !login.signal.aborted);
+    assert.equal(workers.length, 1);
+    win.document.querySelector = selector => selector === "#nym-log-frame" ? {} : null;
+    win.dispatchEvent(new Event("focusin"));
+    assert.ok(!login.signal.aborted);
+    motion.update({ ...auth, phase: "connected" }, auth);
+    assert.ok(!root.hasAttribute("nym-connecting"));
+    finish();
+    assert.ok(!win.gURLBar.focused && !("waiting" in login.dialog.dataset));
+    for (const state of [{ phase: "offline", error: "failed" }, { phase: "offline" }]) {
+      motion.update(auth, state);
+      assert.ok(root.hasAttribute("nym-connecting"));
+      media.matches = true;
+      media.dispatchEvent(new Event("change"));
+      assert.ok(root.hasAttribute("nym-connecting") && !root.hasAttribute("nym-motion"));
+      media.matches = false;
+      prefs.setBoolPref(enabled, false);
+      assert.ok(root.hasAttribute("nym-connecting") && !root.hasAttribute("nym-motion"));
+      motion.update(state, auth);
+      assert.ok(!root.hasAttribute("nym-connecting"));
+      prefs.setBoolPref(enabled, true);
+    }
+    motion.replay();
+    assert.ok(!root.hasAttribute("nym-connecting"));
+    const fallback = open({ hardware: false });
+    fallback.motion.update(auth);
+    assert.ok(fallback.win.document.documentElement.hasAttribute("nym-connecting"));
+    assert.ok(!fallback.motion.enabled && !fallback.frames.length && !fallback.workers.length);
+  }
 });
 
 test("only deliberate mode changes warp the page; stop on input, ready, failure or motion opt-out", async () => {

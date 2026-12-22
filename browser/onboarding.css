@@ -313,8 +313,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   font-weight: 600;
 }
 #nym-signin #nym-retry:hover { background: #ffd4be; }
-#nym-signin #nym-cancel:not([hidden]) {
-  display: block;
+#nym-signin :is(#nym-cancel, #nym-progress-log):not([hidden]) {
   margin: 18px auto 0;
   padding: 8px 18px;
   border-radius: 7px;
@@ -322,7 +321,8 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   color: #c2cbc9;
   font-size: 14px;
 }
-#nym-signin #nym-cancel:hover { background: #ffffff12; }
+#nym-signin #nym-progress-log:not([hidden]) { color: #71ffbb; }
+#nym-signin :is(#nym-cancel, #nym-progress-log):hover { background: #ffffff12; }
 #nym-signin .nym-result button:focus-visible {
   outline: 2px solid var(--light);
   outline-offset: 3px;
@@ -371,6 +371,50 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   animation: nym-open .24s ease-out;
 }
 @keyframes nym-open { from { opacity: 0; } }
+:root[nym-motion]:not([nym-paused], :-moz-window-inactive) {
+  & :is(body:has(> #home.nym-busy:not([hidden])), #nym-signin[data-waiting]) {
+    &::before, &::after {
+      content: "";
+      position: fixed;
+      pointer-events: none;
+      z-index: -1;
+      top: 0;
+      left: 0;
+      width: 48%;
+      height: 82%;
+      background: url("chrome://browser/content/nym/sky-fold.webp") center / 100% 100%;
+      mask-image: linear-gradient(black 42%, transparent 80%);
+      transform-origin: left top;
+      animation: nym-current 4.6s ease-in-out infinite alternate;
+    }
+    &::after {
+      left: auto;
+      right: 0;
+      background-image: url("chrome://browser/content/nym/sky-east-fold.webp");
+      transform-origin: right top;
+      animation-delay: -3s;
+      animation-duration: 5.8s;
+    }
+  }
+  & #nym-signin[data-waiting]::before, & #nym-signin[data-waiting]::after { position: absolute; }
+  & #home.nym-busy #intro::after, & #nym-signin[data-waiting] #nym-step::after {
+    content: "";
+    display: block;
+    height: 2px;
+    width: 36%;
+    margin-top: 5px;
+    background: linear-gradient(90deg, transparent, #80ffce, transparent);
+    animation: nym-seeking 1.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes nym-current {
+  from { transform: scale(.94, .92) skewX(-5deg); opacity: .22; }
+  to { transform: scale(1.22, 1.16) skewX(6deg); opacity: .9; }
+}
+@keyframes nym-seeking {
+  from { transform: translateX(0); opacity: .55; }
+  to { transform: translateX(178%); opacity: 1; }
+}
 #nym-signin[data-playing] .nym-orbit { display: none; }
 #nym-signin[data-playing] .nym-result, .nym-skip:not([hidden]) {
   width: auto;
@@ -389,6 +433,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   order: -1;
   text-align: start;
   padding-inline-start: 14px;
+  flex-wrap: wrap;
 }
 #nym-signin[data-playing] #nym-step {
   font: 500 14px/1.4 system-ui, sans-serif;
@@ -402,7 +447,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   overflow: hidden;
   clip-path: inset(50%);
 }
-#nym-signin[data-playing] #nym-cancel, #nym-signin .nym-skip button {
+#nym-signin[data-playing] :is(#nym-cancel, #nym-progress-log):not([hidden]), #nym-signin .nym-skip button {
   color: #e0f2ec;
   background: transparent;
   font: 500 13px system-ui, sans-serif;
@@ -411,7 +456,7 @@ body:has(> main.nym-scene:not([hidden])), #nym-signin {
   padding: 6px 12px;
   margin: 0;
 }
-#nym-signin[data-playing] #nym-cancel:hover,
+#nym-signin[data-playing] :is(#nym-cancel, #nym-progress-log):hover,
 #nym-signin .nym-skip button:hover { background: #ffffff18; }
 #nym-signin .nym-skip button:focus-visible { outline: 2px solid #71ffbb; }
 #nym-signin .nym-skip { margin-inline-start: auto; gap: 2px; }

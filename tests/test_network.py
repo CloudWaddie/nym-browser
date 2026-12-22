@@ -257,14 +257,11 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             patch("route.report"),
             patch("route.probe") as probe,
         ):
-            client.stdout.readline = AsyncMock(
-                side_effect=[
-                    b'{"authenticated":true}',
-                    b'{"entry":"b","exit":"a"}',
-                    b'{"authenticated":true}',
-                    b'{"entry":"a","exit":"b"}',
-                    b'{"authenticated":true}',
-                ]
+            client.stdout = asyncio.StreamReader()
+            client.stdout.feed_data(
+                b'{"authenticated":true}\n{"entry":"b","exit":"a"}\n'
+                b'{"authenticated":true}\n{"entry":"a","exit":"b"}\n'
+                b'{"authenticated":true}\n'
             )
             with self.assertRaisesRegex(RuntimeError, "no_pair"):
                 await route.establish(client, "path", "fast", options)
@@ -288,25 +285,126 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
                 patch("route.report") as report,
                 patch("route.probe") as probe,
             ):
-                client = Mock()
+                client = Mock(stdout=asyncio.StreamReader())
                 client.stdin.drain = AsyncMock(side_effect=ConnectionResetError())
-                client.stdout.readline = AsyncMock(
-                    side_effect=[
-                        b'{"authenticated":true}',
-                        b'{"error":"bandwidth"}',
-                        b'{"authenticated":true}',
-                        b'{"entry":"a","exit":"b"}',
-                    ]
+                replies = iter(
+                    [b'{"error":"bandwidth"}\n', b'{"entry":"a","exit":"b"}\n']
                 )
+
+                def respond(data, client=client, replies=replies):
+                    client.stdout.feed_data(next(replies))
+
+                client.stdin.write.side_effect = respond
+                client.stdout.feed_data(b'{"authenticated":true}\n')
                 with self.assertRaisesRegex(RuntimeError, "bandwidth"):
                     await route.establish(client, "path", mode)
+                client.stdout.feed_data(b'{"authenticated":true}\n')
                 with self.assertRaises(ConnectionResetError):
                     await route.establish(client, "path", mode)
+                self.assertEqual(client.stdin.drain.await_count, 2)
                 probe.assert_not_awaited()
                 self.assertEqual(
                     report.call_args_list,
-                    [call(authenticated=True), call(progress="selected")] * 2,
+                    [
+                        call(authenticated=True),
+                        call(progress="directory_loading"),
+                        call(progress="directory_ready"),
+                        call(progress="route_selecting"),
+                        call(progress="selected"),
+                    ]
+                    * 2,
                 )
+
+    async def test_proxy_progress_is_live_while_directory_is_pending(self):
+        for mode in ("mixnet", "fast"):
+            release = asyncio.Event()
+            waiting = asyncio.Event()
+
+            async def directory(fetch, url, release=release):
+                await release.wait()
+                return {"data": []} if url == route.DIRECTORY else []
+
+            def capture(waiting=waiting, **message):
+                if message == {"progress": "bandwidth_waiting"}:
+                    waiting.set()
+
+            client = Mock(stdout=asyncio.StreamReader())
+            client.stdout.feed_data(
+                b'{"authenticated":true}\n'
+                b'{"progress":"bandwidth_opening"}\n'
+                b'{"progress":"bandwidth_waiting private 192.0.2.1"}\n'
+                b'{"progress":"gateway_socket","gateway":"private"}\n'
+                b'{"progress":{"location":"private"}}\n'
+                b'{"progress":"bandwidth_waiting"}\n'
+            )
+            with (
+                self.subTest(mode=mode),
+                patch("route.asyncio.to_thread", side_effect=directory),
+                patch("route.pick_route", return_value=None),
+                patch("route.report", side_effect=capture) as report,
+                patch("route.probe") as probe,
+            ):
+                task = asyncio.create_task(route.establish(client, "path", mode))
+                await asyncio.wait_for(waiting.wait(), 1)
+                self.assertEqual(
+                    report.call_args_list,
+                    [
+                        call(authenticated=True),
+                        call(progress="directory_loading"),
+                        call(progress="bandwidth_opening"),
+                        call(progress="bandwidth_waiting"),
+                    ],
+                )
+                client.stdout.feed_data(b'{"error":"bandwidth_fetch"}\n')
+                with self.assertRaisesRegex(RuntimeError, "bandwidth_fetch"):
+                    await asyncio.wait_for(task, 1)
+                self.assertFalse(release.is_set())
+                probe.assert_not_awaited()
+
+    async def test_proxy_failure_events_preserve_terminal_errors(self):
+        for stage, error in [
+            ("login_timeout", "unavailable"),
+            ("topology_timeout", "gateway"),
+            ("tunnel_exit_failed", "tunnel"),
+        ]:
+            client = AsyncMock()
+            client.stdout.readline.side_effect = [
+                f'{{"progress":"{stage}"}}'.encode(),
+                f'{{"error":"{error}"}}'.encode(),
+            ]
+            with (
+                patch("route.report") as report,
+                self.assertRaisesRegex(RuntimeError, error),
+            ):
+                await route.message(client)
+            report.assert_called_once_with(progress=stage)
+
+    async def test_fast_helper_ready_does_not_skip_directory_or_probe(self):
+        release = asyncio.Event()
+        pending = asyncio.Event()
+
+        async def directory(fetch, url):
+            await release.wait()
+            return []
+
+        def capture(**message):
+            if message == {"progress": "directory_pending"}:
+                pending.set()
+
+        client = Mock(stdout=asyncio.StreamReader(), pid=27)
+        client.stdout.feed_data(b'{"authenticated":true}\n{"entry":"a","exit":"b"}\n')
+        with (
+            patch("route.asyncio.to_thread", side_effect=directory),
+            patch("route.report", side_effect=capture),
+            patch("route.probe") as probe,
+        ):
+            task = asyncio.create_task(route.establish(client, "path", "fast"))
+            await asyncio.wait_for(pending.wait(), 1)
+            self.assertFalse(task.done())
+            probe.assert_not_awaited()
+            release.set()
+            await asyncio.wait_for(task, 1)
+            probe.assert_awaited_once_with("path", 27)
 
     async def test_fast_rejects_invalid_or_mixnet_options_before_login(self):
         for line in (
@@ -324,15 +422,19 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         code = b"fixture " * 24 + b"\n"
         control.feed_data(b'{"route.exit_country":"CH"}\n' + code)
         client = Mock(pid=27, returncode=None, wait=AsyncMock())
+        client.stdout = asyncio.StreamReader()
+        client.stdout.feed_data(b'{"authenticated":true}\n')
         client.stdin.drain = AsyncMock()
-        client.stdout.readline = AsyncMock(
-            side_effect=[
-                b'{"authenticated":true}',
-                b'{"bandwidth":true}',
-                b'{"entry":"a","exit":"b"}',
-                b'{"error":"subscription"}',
-            ]
-        )
+
+        def send_pair(data):
+            if data == b"a b\n":
+                client.stdout.feed_data(
+                    b'{"bandwidth":true}\n'
+                    b'{"entry":"a","exit":"b"}\n'
+                    b'{"error":"subscription"}\n'
+                )
+
+        client.stdin.write.side_effect = send_pair
         gateways = [self.fast_gateway("a", "NL"), self.fast_gateway("b", "CH")]
         with (
             patch("route.asyncio.create_subprocess_exec", return_value=client) as start,
@@ -346,12 +448,22 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             client.stdin.write.call_args_list, [call(code), call(b"a b\n")]
         )
-        account, auth, selected, setup, verifying, ready = report.call_args_list
-        self.assertEqual(account, call(account=True))
-        self.assertEqual(auth, call(authenticated=True))
-        self.assertEqual(selected, call(progress="selected"))
-        self.assertEqual(setup, call(progress="setup"))
-        self.assertEqual(verifying, call(progress="verifying"))
+        *events, ready = report.call_args_list
+        self.assertEqual(
+            events,
+            [
+                call(account=True),
+                call(authenticated=True),
+                call(progress="directory_loading"),
+                call(progress="directory_ready"),
+                call(progress="route_selecting"),
+                call(progress="selected"),
+                call(progress="setup"),
+                call(progress="verifying"),
+                call(progress="socks_opening"),
+                call(progress="probe_passed"),
+            ],
+        )
         self.assertIn("ready", ready.kwargs)
         self.assertEqual(ready.kwargs["endpoints"]["countries"]["entry"], ["NL"])
 
@@ -384,8 +496,9 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             writer.close()
 
         async with listener(impostor) as path:
-            with self.assertRaises(ConnectionError):
+            with patch("route.report") as report, self.assertRaises(ConnectionError):
                 await route.probe(path, os.getpid() + 1)
+            report.assert_called_with(progress="socks_peer_failed")
             self.assertEqual(await asyncio.wait_for(received, 1), b"")
 
     async def test_fast_route_from_live_status_format(self):
@@ -424,8 +537,9 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             writer.close()
 
         async with listener(reject) as path:
-            with self.assertRaises(ConnectionError):
+            with patch("route.report") as report, self.assertRaises(ConnectionError):
                 await route.probe(path, os.getpid())
+            report.assert_called_with(progress="socks_negotiation_failed")
 
     async def test_socks_success_still_requires_tls(self):
         hello = asyncio.get_running_loop().create_future()
@@ -441,9 +555,83 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
             writer.close()
 
         async with listener(cleartext) as path:
-            with self.assertRaises(ssl.SSLError):
+            with patch("route.report") as report, self.assertRaises(ssl.SSLError):
                 await asyncio.wait_for(route.probe(path, os.getpid()), 5)
+            report.assert_called_with(progress="tls_failed")
             self.assertEqual(hello.result(), b"\x16")
+
+    async def test_probe_retries_only_missing_socket_and_checks_http(self):
+        for reply, final in [
+            (b"HTTP/1.1 200 OK", "probe_passed"),
+            (b"private", "http_failed"),
+        ]:
+            client = Mock(pid=17, returncode=None)
+            client.stdout.readline = AsyncMock(
+                side_effect=[b'{"authenticated":true}', b'{"entry":"a","exit":"b"}']
+            )
+            reader = asyncio.StreamReader()
+            reader.feed_data(b"\x05\x00\x05\x00\x00\x01" + bytes(6) + reply + b"\r\n")
+            writer = Mock(start_tls=AsyncMock())
+            with (
+                self.subTest(final=final),
+                patch("route.directory", return_value=[]),
+                patch(
+                    "route.open_proxy",
+                    side_effect=[
+                        FileNotFoundError(),
+                        FileNotFoundError(),
+                        (reader, writer),
+                    ],
+                ),
+                patch("route.peer_pid", return_value=17),
+                patch("route.tls_context"),
+                patch("route.report") as report,
+            ):
+                if final == "http_failed":
+                    with self.assertRaises(ConnectionError):
+                        await route.establish(client, "path", "fast")
+                else:
+                    await route.establish(client, "path", "fast")
+            self.assertEqual(
+                report.call_args_list[-8:],
+                [
+                    call(progress="socks_opening"),
+                    call(progress="socks_retry"),
+                    call(progress="socks_peer"),
+                    call(progress="socks_negotiating"),
+                    call(progress="socks_connecting"),
+                    call(progress="tls_handshake"),
+                    call(progress="http_check"),
+                    call(progress=final),
+                ],
+            )
+            writer.start_tls.assert_awaited_once()
+            writer.close.assert_called_once()
+
+    async def test_probe_timeout_does_not_signal_success_or_startup_timeout(self):
+        client = Mock(pid=17, returncode=None, wait=AsyncMock())
+        client.stdin.drain = AsyncMock()
+        client.stdout.readline = AsyncMock(
+            side_effect=[b'{"authenticated":true}', b'{"entry":"a","exit":"b"}']
+        )
+        control = asyncio.StreamReader()
+        control.feed_data(b"fixture " * 24 + b"\n")
+        timeout = asyncio.timeout
+        with (
+            patch("route.asyncio.create_subprocess_exec", return_value=client),
+            patch("route.directory", return_value=[]),
+            patch(
+                "route.asyncio.timeout",
+                side_effect=lambda s: timeout(0 if s == 45 else s),
+            ),
+            patch("route.open_proxy", side_effect=FileNotFoundError()),
+            patch("route.report") as report,
+            self.assertRaises(TimeoutError),
+        ):
+            await route.run("fast", control)
+        report.assert_called_with(progress="probe_timeout")
+        self.assertNotIn(call(progress="probe_passed"), report.call_args_list)
+        client.kill.assert_called_once()
 
     async def test_stdin_only_login_and_control_eof_reaps_client(self):
         read, write = os.pipe()

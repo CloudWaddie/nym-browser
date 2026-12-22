@@ -58,6 +58,7 @@
         <html:p id="nym-detail"/>
       </html:div>
       <html:button id="nym-retry" type="button" hidden="hidden"/>
+      <html:button id="nym-progress-log" type="button" aria-haspopup="dialog" hidden="hidden">View connection log</html:button>
       <html:button id="nym-cancel" type="button">Cancel</html:button>
     </html:div>
   </html:dialog>

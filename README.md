@@ -64,11 +64,15 @@ the unlock screen. This deletes the saved copy; there’s no password reset.
 **Log out** ends the session and deletes any saved login. Neither action
 removes the device from your NymVPN account.
 
-If a connection fails, open **Settings → Nym → Connection log → View log**.
-The log shows the last 64 connection steps and results, including bandwidth
-and route checks. It uses fixed messages, not raw network or account data.
-**Copy log** copies only those lines to the system clipboard. The browser
-keeps the log in memory across retries and disconnects. **Clear log**, logging
+Select **View connection log** while connecting, on the waiting page or
+in the route panel. The same log is in **Settings → Nym → Connection log →
+View log**. It shows the last 64 events, including bandwidth, gateway,
+SOCKS and verification steps. Times are relative to the attempt, not clock
+times. A wait counter shows how long it’s been since the last event, not a
+percentage or a prediction. The log uses fixed messages, not raw network
+or account data. **Copy log** copies only those lines and any current wait
+to the clipboard. The browser keeps the log in memory across retries and
+disconnects. **Clear log**, logging
 out or quitting removes it, but does not erase copies already on the clipboard.
 
 <p>
@@ -83,6 +87,9 @@ with the browser, so opening a tab doesn’t fetch it from the network.
 
 <img src="docs/media/new-tab.png" alt="Nym Browser new tab with an aurora over a mountain valley, search and a simulated Mixnet connection" width="872">
 
+While connecting, the address bar pulses green and light flows across the
+waiting page. A still outline replaces the pulse when motion is off.
+Browsing stays blocked until the route is verified.
 The first connection in a profile shows the full animation. On later
 launches, the first connection uses a short version. If the route is
 ready sooner, the animation ends early. You can browse immediately.

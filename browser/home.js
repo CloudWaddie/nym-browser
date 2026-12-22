@@ -21,6 +21,7 @@ window.addEventListener("NymState", ({ detail: { phase, mode, error, authenticat
   el("login").disabled = !!awaitingCode;
   el("fallback").hidden = !(authenticated && error && mode === "fast");
   el("disconnect").hidden = !busy;
+  el("log").hidden = !busy && !error;
   el("error").textContent = error || "";
   el("error").hidden = !error;
 });

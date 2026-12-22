@@ -11,16 +11,20 @@ anyhow = "1"
 bip39 = "3"
 nym-bandwidth-controller = "=4.0.0"
 nym-browser-ipc = { path = "ipc" }
+nym-client-core = { version = "=4.0.0", default-features = false }
 nym-client-core-config-types = "=4.0.0"
 nym-credential-storage = { version = "=4.0.0", features = ["persistent-storage"] }
+nym-gateway-client = { version = "=4.0.0", default-features = false }
 nym-network-defaults = "=4.0.0"
 nym-sdk = "=4.0.0"
 nym-sdk-session = "=4.0.0"
 nym-smoldvpn = "=4.0.0"
 nym-task = "=4.0.0"
+nym-topology = { version = "=4.0.0", default-features = false }
 nym-vpn-account = { path = "../.cache/nym-vpn-core/crates/nym-vpn-account" }
 nym-vpn-api-client = { path = "../.cache/nym-vpn-core/crates/nym-vpn-api-client" }
 nym-vpn-credential-fetcher = { path = "../.cache/nym-vpn-core/crates/nym-vpn-credential-fetcher" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rustls = "0.23"
 rand = "0.10"

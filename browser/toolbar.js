@@ -147,6 +147,15 @@ window.addEventListener("load", () => {
   });
 
   icon.addEventListener("command", toggle);
+  el("show-log").addEventListener("click", () => {
+    if (el("log-frame")) return;
+    const frame = document.createElementNS("http://www.w3.org/1999/xhtml", "iframe");
+    frame.id = "nym-log-frame";
+    frame.title = "Connection log";
+    frame.src = "chrome://browser/content/nym/connection-log.xhtml";
+    el("live-log").append(frame);
+    if (panel.state === "closed") toggle();
+  });
   el("rotate").addEventListener("click", () => {
     if (!route.endpoints?.canRotate || !route.endpoints.exit?.id) return;
     rotating = route;
@@ -165,6 +174,7 @@ window.addEventListener("load", () => {
     panel.toggleAttribute("data-unfold", motion.enabled);
   });
   panel.addEventListener("popuphidden", () => {
+    el("log-frame")?.remove();
     panel.removeAttribute("data-unfold");
     panel.removeAttribute("data-arrived");
     back();
@@ -270,6 +280,7 @@ window.addEventListener("load", () => {
     el("fallback").hidden = !(error && authenticated && mode === "fast");
     el("error").hidden = !error;
     el("error").textContent = error || "";
+    el("show-log").hidden = !(busy || error);
     el("disconnect").hidden = !busy && !online;
     el("disconnect").textContent = busy ? "Cancel" : "Disconnect";
     if (error && document.hasFocus() && panel.state === "closed" &&

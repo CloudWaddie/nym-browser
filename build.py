@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from textwrap import indent
@@ -417,6 +418,10 @@ def assemble(target):
         .replace("MullvadBrowser", "NymBrowser")
         .replace("Mullvad Browser", "Nym Browser")
     )
+    build_id = re.search(r"^BuildID=\d{14}$", ini, re.MULTILINE)
+    if not build_id:
+        raise ValueError("Missing application build ID")
+    ini = replace(ini, build_id[0], datetime.now(UTC).strftime("BuildID=%Y%m%d%H%M%S"))
     (app / "browser/application.ini").write_text(
         ini.replace("Vendor=Mullvad", "Vendor=NymBrowser")
     )

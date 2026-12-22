@@ -42,6 +42,7 @@ export class AboutMullvadBrowserParent extends JSWindowActorParent {
     } else if (name === "Nym:NewTab" && win.document.hasFocus()) {
       if (data === "search") win.gURLBar.select();
       if (data === "route") win.document.getElementById("nym-route").doCommand();
+      if (data === "log") win.document.getElementById("nym-show-log").click();
       if (data === "settings") win.openPreferences("paneNym");
     }
   }

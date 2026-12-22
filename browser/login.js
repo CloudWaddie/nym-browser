@@ -175,6 +175,9 @@ window.NymLogin = {
     const subtitle = dialog.querySelector("#nym-detail");
     const retry = dialog.querySelector("#nym-retry");
     const back = dialog.querySelector("#nym-cancel");
+    const log = dialog.querySelector("#nym-progress-log");
+    log.hidden = false;
+    log.addEventListener("click", () => document.getElementById("nym-show-log").click(), { signal });
     const name = mode === "mixnet" ? "Mixnet" : "Fast";
     const finish = window.NymMotion?.play(view);
     function cancel() {
@@ -207,7 +210,7 @@ window.NymLogin = {
         retry.textContent = errorKind === "invalid" ? "Enter code again" : "Try again";
         retry.hidden = false;
         back.textContent = "Back";
-        retry.focus();
+        if (!document.getElementById("nym-log-frame")) retry.focus();
       } else if (phase === "connected") {
         dialog.dataset.step = "success";
         if (finish) finish();

@@ -1,10 +1,54 @@
-use crate::options::Options;
+use crate::{Progress, options::Options};
 use anyhow::{Context, Result, ensure};
 use nym_bandwidth_controller::requests::BandwidthControllerRequestSender;
+use nym_client_core::error::ClientCoreError as Core;
+use nym_gateway_client::error::GatewayClientError as Gateway;
 use nym_sdk::mixnet::{MixnetClientBuilder, Recipient};
 use nym_task::{ShutdownToken, ShutdownTracker};
+use nym_topology::NymTopologyError as Topology;
 use serde_json::json;
 use std::io;
+
+fn connection_failure(error: &nym_sdk::Error) -> Progress {
+    let nym_sdk::Error::ClientCoreError(error) = error else {
+        return Progress::MixnetConnectFailed;
+    };
+    match error {
+        Core::GatewayClientError { source, .. } => match source.as_ref() {
+            Gateway::Timeout => Progress::GatewayTimeout,
+            Gateway::RegistrationFailure(_) | Gateway::NotRegistered => {
+                Progress::GatewayRegistrationFailed
+            }
+            Gateway::AuthenticationFailure
+            | Gateway::AuthenticationFailureWithPreexistingSharedKey
+            | Gateway::NotAuthenticated => Progress::GatewayAuthFailed,
+            Gateway::BandwidthControllerError(_)
+            | Gateway::NotEnoughBandwidth(..)
+            | Gateway::NoMoreBandwidthCredentials
+            | Gateway::BandwidthBelowCutoffValue { .. } => Progress::GatewayBandwidthFailed,
+            _ => Progress::GatewayConnectFailed,
+        },
+        Core::GatewayConnectionTimeout
+        | Core::InsufficientNetworkTopology(Topology::TimedOutWaitingForGateway { .. }) => {
+            Progress::GatewayTimeout
+        }
+        Core::GatewayConnectionFailure { .. } | Core::GatewayConnectionAbruptlyClosed => {
+            Progress::GatewayConnectFailed
+        }
+        Core::NoGatewayWithId(_)
+        | Core::NoGatewaysOnNetwork
+        | Core::NoWssGateways
+        | Core::UnsupportedWssProtocol { .. }
+        | Core::InsufficientNetworkTopology(Topology::NonExistentGatewayError { .. }) => {
+            Progress::GatewayUnavailable
+        }
+        Core::InsufficientNetworkTopology(Topology::TimedOutWaitingForTopology) => {
+            Progress::TopologyTimeout
+        }
+        Core::InsufficientNetworkTopology(_) => Progress::TopologyFailed,
+        _ => Progress::MixnetConnectFailed,
+    }
+}
 
 pub async fn serve(
     sender: BandwidthControllerRequestSender,
@@ -17,7 +61,8 @@ pub async fn serve(
     let exit = provider.parse::<Recipient>()?.gateway().to_string();
     ensure!(entry != exit);
     options.socks.provider_mix_address = provider.to_owned();
-    let client = MixnetClientBuilder::new_ephemeral()
+    Progress::MixnetBuilding.emit();
+    let builder = MixnetClientBuilder::new_ephemeral()
         .request_gateway(entry.to_owned())
         .force_tls(true)
         .enable_credentials_mode()
@@ -26,13 +71,68 @@ pub async fn serve(
         .with_wait_for_gateway(options.wait_for_gateway)
         .with_wait_for_initial_topology(options.wait_for_initial_topology)
         .debug_config(options.debug)
-        .socks5_config(options.socks)
-        .build()?
+        .socks5_config(options.socks);
+    #[cfg(unix)]
+    let builder = {
+        let opened = std::sync::Once::new();
+        builder.with_connection_fd_callback(std::sync::Arc::new(move |_| {
+            opened.call_once(|| Progress::GatewaySocket.emit());
+        }))
+    };
+    let client = builder
+        .build()
+        .inspect_err(|_| Progress::MixnetBuildFailed.emit())?;
+    Progress::MixnetConnecting.emit();
+    let client = client
         .connect_to_mixnet_via_socks5()
-        .await?;
-    ensure!(client.nym_address().gateway().to_string() == entry);
+        .await
+        .inspect_err(|error| connection_failure(error).emit())?;
+    if client.nym_address().gateway().to_string() != entry {
+        Progress::RouteMismatch.emit();
+        anyhow::bail!("gateway");
+    }
+    Progress::MixnetConnected.emit();
     println!("{}", json!({"entry": entry, "exit": exit}));
     std::future::pending().await
+}
+
+#[test]
+fn only_typed_sdk_failures_select_progress() {
+    let gateway = |source| {
+        connection_failure(
+            &Core::GatewayClientError {
+                gateway_id: "private".into(),
+                source: Box::new(source),
+            }
+            .into(),
+        )
+    };
+    assert_eq!(gateway(Gateway::Timeout), Progress::GatewayTimeout);
+    assert_eq!(
+        gateway(Gateway::NotRegistered),
+        Progress::GatewayRegistrationFailed
+    );
+    assert_eq!(
+        gateway(Gateway::AuthenticationFailure),
+        Progress::GatewayAuthFailed
+    );
+    assert_eq!(
+        gateway(Gateway::NotEnoughBandwidth(2, 9)),
+        Progress::GatewayBandwidthFailed
+    );
+    assert_eq!(
+        gateway(Gateway::GatewayError("timeout private 192.0.2.1".into())),
+        Progress::GatewayConnectFailed
+    );
+    let timeout = Core::InsufficientNetworkTopology(Topology::TimedOutWaitingForTopology);
+    assert_eq!(
+        connection_failure(&timeout.into()),
+        Progress::TopologyTimeout
+    );
+    assert_eq!(
+        connection_failure(&Core::NoGatewayWithId("private".into()).into()),
+        Progress::GatewayUnavailable
+    );
 }
 
 #[test]
