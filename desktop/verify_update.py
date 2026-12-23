@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from nacl.signing import SigningKey
 
 from desktop.package import ROOT, host
 from updates import native, release, update
@@ -72,11 +72,11 @@ def verify(directory):
     sentinel = profile / "keep"
     sentinel.write_bytes(b"fixture")
     env = {**os.environ, "HOME": str(directory), "LOCALAPPDATA": str(directory)}
-    key = Ed25519PrivateKey.generate()
+    key = SigningKey.generate()
     current = {
         "platform": target,
         "version": 6,
-        "key": key.public_key().public_bytes_raw().hex(),
+        "key": bytes(key.verify_key).hex(),
     }
     marker = root / update.NATIVE_RELEASE
     marker.write_text(json.dumps(current))
@@ -98,7 +98,7 @@ def verify(directory):
             }
         ).encode()
         (assets / manifest).write_bytes(data)
-        (assets / signature).write_bytes(key.sign(data))
+        (assets / signature).write_bytes(key.sign(data).signature)
 
     requests = []
 
@@ -122,6 +122,8 @@ def verify(directory):
             result.stdout,
             result.stderr,
         )
+        if not result.stdout:
+            raise RuntimeError(f"Frozen updater returned no status: {result.stderr!r}")
         return json.loads(result.stdout)["status"]
 
     metadata(6)

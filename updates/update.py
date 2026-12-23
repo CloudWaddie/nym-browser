@@ -153,9 +153,9 @@ def verified_manifest(directory, release, platform=PLATFORM):
     key = bytes.fromhex(release["key"])
     contents = manifest.read_bytes()
     if sys.platform in ("win32", "darwin"):
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        from nacl.signing import VerifyKey
 
-        Ed25519PublicKey.from_public_bytes(key).verify(signature.read_bytes(), contents)
+        VerifyKey(key).verify(contents, signature.read_bytes())
     else:
         openssl_verify(manifest, signature, key)
     data = json.loads(contents)

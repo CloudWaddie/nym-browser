@@ -5,7 +5,7 @@
 #   "resvg-py==0.5.0",
 #   "pyinstaller==6.22.3; sys_platform != 'linux'",
 #   "certifi==2026.11.20; sys_platform != 'linux'",
-#   "cryptography==51.0.1; sys_platform != 'linux'",
+#   "pynacl==1.6.2; sys_platform != 'linux'",
 # ]
 # ///
 import hashlib

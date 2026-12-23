@@ -206,7 +206,7 @@ def run(root, target, args, fetch):
 
 
 def main(args, fetch):
-    from cryptography.exceptions import InvalidSignature
+    from nacl.exceptions import BadSignatureError
 
     if args != ["apply"] and not (len(args) == 3 and args[0] in ("check", "stage")):
         return 2
@@ -220,7 +220,7 @@ def main(args, fetch):
         TypeError,
         RuntimeError,
         subprocess.SubprocessError,
-        InvalidSignature,
+        BadSignatureError,
         tarfile.TarError,
         zipfile.BadZipFile,
     ):
