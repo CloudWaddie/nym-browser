@@ -78,3 +78,5 @@ jobs:
     uses: ./.github/workflows/release-platform.yml
     with:
       platform: ${{ matrix.platform }}
+    secrets:
+      NYM_RELEASE_KEY: ${{ secrets.NYM_RELEASE_KEY }}

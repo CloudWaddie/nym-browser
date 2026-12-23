@@ -45,6 +45,11 @@ with the private key. Do not upload an existing offline key to GitHub.
    verify their first installation. Never include `signing.pem` in the repo,
    build, release assets or logs.
 
+Keep the key scoped to `release`. GitHub requires the publishing caller to
+[pass the secret by name](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
+even when it exists only in that environment. The protected signer resolves
+it after approval. Neither the nested build workflow nor the dry run receives it.
+
 ### Publish
 
 Run the workflow with publishing checked. Each platform that passes its native
