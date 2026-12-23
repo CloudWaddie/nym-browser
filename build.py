@@ -10,6 +10,7 @@
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -379,6 +380,10 @@ def overlay(app, platform):
 
 def build_proxy():
     prepare(download, CACHE)
+    if os.environ.get("NYM_VERIFY_CARGO_CACHE") == "true":
+        from tools.cargo_cache import restore_source_times
+
+        restore_source_times(ROOT)
     subprocess.run(
         [
             "cargo",

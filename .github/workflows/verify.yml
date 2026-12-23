@@ -21,6 +21,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: >-
+    desktop-verify-${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}-{1}', github.run_id, inputs.platform || 'all') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
+
 jobs:
   verify:
     outputs:
@@ -57,14 +64,18 @@ jobs:
         env:
           UPDATE: ${{ inputs.upstream }}
         run: python -m tools.propose apply
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
-        if: github.event_name != 'workflow_dispatch' && !inputs.upstream
+      - id: cargo-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        if: (github.event_name == 'pull_request' || github.event_name == 'push') && !inputs.upstream && !inputs.platform
         with:
           path: |
             ~/.cargo/registry
             .cache/target
-          key: desktop-${{ matrix.platform }}-${{ hashFiles('proxy/Cargo.lock', 'proxy/prepare.py', 'upstream.json') }}
+          key: desktop-${{ matrix.platform }}-${{ hashFiles('proxy/Cargo.lock', 'proxy/prepare.py', 'upstream.json') }}-sources-${{ hashFiles('proxy/**/*.rs', 'proxy/**/Cargo.toml', 'proxy/options.json') }}
+          restore-keys: desktop-${{ matrix.platform }}-${{ hashFiles('proxy/Cargo.lock', 'proxy/prepare.py', 'upstream.json') }}
       - name: Build and test ${{ matrix.platform }}
+        env:
+          NYM_VERIFY_CARGO_CACHE: ${{ steps.cargo-cache.outcome == 'success' }}
         shell: bash
         run: bash .github/verify-desktop.sh
       - name: Archive the tested build
