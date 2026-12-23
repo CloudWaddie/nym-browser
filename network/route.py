@@ -364,7 +364,7 @@ async def run(mode, control, custom=False):
                     report(progress="startup_timeout")
                 raise
             address = path if sys.platform == "win32" else path.as_uri()
-            report(ready=address, endpoints=endpoints)
+            report(ready=address, endpoints=endpoints, proxy_pid=client.pid)
             await message(client)
             raise ConnectionError
         finally:
@@ -419,6 +419,12 @@ async def main(mode, custom):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if getattr(sys, "frozen", False) and sys.argv[1:2] == ["update"]:
+        from update_fetch import fetch
+
+        from updates.native import main as update_main
+
+        sys.exit(update_main(sys.argv[2:], fetch))
     if sys.argv[1:-1] not in ([], ["--settings"]) or sys.argv[-1] not in (
         "mixnet",
         "fast",

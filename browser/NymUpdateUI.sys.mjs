@@ -17,7 +17,13 @@ Nym.subscribe(({ update }) => {
   if (last?.status === "staging") {
     AppMenuNotifications.removeNotification("update-downloading");
   }
-  if (status === "available") {
+  if (!last && status === "install-failed") {
+    const box = Services.wm.getMostRecentWindow("navigator:browser")?.gNotificationBox;
+    box?.appendNotification("nym-update-failed", {
+      label: "The update couldn’t be installed. Close other copies and check folder permissions or verify a new download manually.",
+      priority: box.PRIORITY_WARNING_MEDIUM,
+    }).catch(console.error);
+  } else if (status === "available") {
     AppMenuNotifications.showNotification(
       "update-available",
       { callback: () => Nym.update("stage"), dismiss: false },
@@ -32,13 +38,16 @@ Nym.subscribe(({ update }) => {
       null,
       { dismissed: true }
     );
-  } else if (last?.status === "staging" && ["staged", "error"].includes(status)) {
+  } else if (status === "staged" || (last?.status === "staging" && status === "error")) {
     const box = Services.wm.getMostRecentWindow("navigator:browser")?.gNotificationBox;
     const ready = status === "staged";
     box?.appendNotification("nym-update", {
       label: ready ? "Restart Nym Browser to install the verified update." :
         "The update failed. Try again in Nym Settings.",
       priority: ready ? box.PRIORITY_INFO_MEDIUM : box.PRIORITY_WARNING_MEDIUM,
-    }).catch(console.error);
+    }, Nym.canRestart ? [{
+      label: "Restart to install",
+      callback: () => Nym.restart(),
+    }] : []).catch(console.error);
   }
 });

@@ -5,6 +5,7 @@
 #   "resvg-py==0.5.0",
 #   "pyinstaller==6.22.3; sys_platform != 'linux'",
 #   "certifi==2026.11.20; sys_platform != 'linux'",
+#   "cryptography==51.0.1; sys_platform != 'linux'",
 # ]
 # ///
 import hashlib
@@ -446,8 +447,9 @@ def assemble(target):
     (app / "MullvadBrowser").rmdir()
     icons = overlay(app, name)
     package.install(bundle, app, proxy, name, icons)
+    docs = app / "Docs" if name == "windows-x86_64" else bundle
     for path in ("LICENSE", "README.md", "upstream.json"):
-        shutil.copy(ROOT / path, bundle)
+        shutil.copy(ROOT / path, docs)
     if OUTPUT.exists():
         shutil.rmtree(OUTPUT)
     bundle.rename(OUTPUT)

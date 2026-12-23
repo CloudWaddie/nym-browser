@@ -51,7 +51,12 @@ def extract_bundle(archive_path, destination, platform):
             return None
         return update.safe_member(member, directory)
 
-    with tarfile.open(archive_path, "r:gz") as archive:
+    source = (
+        {"fileobj": archive_path}
+        if hasattr(archive_path, "read")
+        else {"name": archive_path}
+    )
+    with tarfile.open(mode="r:gz", **source) as archive:
         archive.extractall(destination, filter=unsigned_member)
     for path, target in links:
         path.symlink_to(target)
@@ -65,7 +70,10 @@ def validate_source(bundle, platform):
     native_paths = set()
     for path in bundle.rglob("*"):
         info = path.lstat()
-        if "\\" in path.name or path.name.casefold() == update.RELEASE:
+        if "\\" in path.name or path.name.casefold() in (
+            update.RELEASE,
+            update.NATIVE_RELEASE,
+        ):
             raise ValueError(f"Unexpected bundle entry: {path}")
         if platform not in update.LINUX_PLATFORMS:
             name = unicodedata.normalize(
@@ -118,6 +126,7 @@ def clean_member(member):
 
 
 def write_archive(target, bundle, platform, release):
+    contents = json.dumps(release).encode()
     if platform == WINDOWS:
         with zipfile.ZipFile(
             target, "x", zipfile.ZIP_DEFLATED, strict_timestamps=False
@@ -125,17 +134,20 @@ def write_archive(target, bundle, platform, release):
             archive.write(bundle, "nym-browser")
             for path in sorted(bundle.rglob("*")):
                 archive.write(path, Path("nym-browser") / path.relative_to(bundle))
+            archive.writestr(
+                zipfile.ZipInfo(f"nym-browser/Browser/{update.NATIVE_RELEASE}"),
+                contents,
+            )
         return
     with (
         gzip.GzipFile(target, "wb", mtime=0) as stream,
         tarfile.open(fileobj=stream, mode="w") as archive,
     ):
         archive.add(bundle, arcname="nym-browser", filter=clean_member)
-        if platform in update.LINUX_PLATFORMS:
-            marker = tarfile.TarInfo(f"nym-browser/{update.RELEASE}")
-            contents = json.dumps(release).encode()
-            marker.size = len(contents)
-            archive.addfile(marker, io.BytesIO(contents))
+        name = update.NATIVE_RELEASE if platform in MACOS else update.RELEASE
+        marker = tarfile.TarInfo(f"nym-browser/{name}")
+        marker.size = len(contents)
+        archive.addfile(marker, io.BytesIO(contents))
 
 
 def package(
@@ -168,7 +180,7 @@ def package(
     if not public.startswith(update.ED25519) or len(public) != len(update.ED25519) + 32:
         raise ValueError("Expected an Ed25519 key")
     release = {"version": version, "key": public[len(update.ED25519) :].hex()}
-    if platform == "linux-aarch64":
+    if platform != update.LEGACY_PLATFORM:
         release["platform"] = platform
     if previous is not None:
         latest = update.verified_manifest(

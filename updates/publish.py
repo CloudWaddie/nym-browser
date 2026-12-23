@@ -139,9 +139,12 @@ class Publisher:
             )
             previous = Path("previous")
             expected = Path("expected")
-            if self.platform in update.LINUX_PLATFORMS and previous.exists():
+            if previous.exists():
                 manifest = json.loads((previous / "manifest.json").read_bytes())
-                path = dest / "nym-browser" / update.PREVIOUS
+                root = dest / "nym-browser"
+                if self.platform == release.WINDOWS:
+                    root /= "Browser"
+                path = root / update.PREVIOUS
                 with path.open("x") as marker:
                     marker.write(str(manifest["version"]))
                 os.utime(path, (0, 0))

@@ -666,7 +666,7 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
     async def test_windows_ready_is_the_managed_pipe(self):
         control = asyncio.StreamReader()
         control.feed_data(b"notaword " * 24 + b"\n")
-        client = Mock(returncode=None, wait=AsyncMock())
+        client = Mock(pid=17, returncode=None, wait=AsyncMock())
         client.stdin.drain = AsyncMock()
         client.stdout.readline = AsyncMock(return_value=b'{"error":"subscription"}')
         with (
@@ -684,7 +684,7 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
         path = env["NYM_BROWSER_SOCKET"]
         self.assertRegex(path, r"^\\\\\.\\pipe\\nym-[0-9a-f]{32}$")
         establish.assert_awaited_once_with(client, path, "fast", {})
-        report.assert_called_with(ready=path, endpoints={})
+        report.assert_called_with(ready=path, endpoints={}, proxy_pid=17)
         client.kill.assert_called_once()
 
     @unittest.skipIf(sys.platform == "win32", "uses the Unix user database")
