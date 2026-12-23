@@ -111,8 +111,9 @@ python3 updates/release.py --platform linux-x86_64 --bundle dist/nym-browser \
 
 The output directory must not exist. The signer signs the exact manifest
 bytes and verifies its signature. It embeds the public key and release number
-as `nym-browser/release.json` only in the Linux archives. The input stays
-unsigned. Discard output if any command fails.
+in `release.json` on Linux, `Browser/nym-release.json` on Windows or
+`nym-release.json` beside the Mac app, without modifying the signed `.app`.
+The input stays unsigned. Discard output if any command fails.
 
 For all five targets, put the five `unsigned-<platform>.tar.gz` files in
 `builds/` on the Linux signing machine and run `python3 -m updates.release_set
@@ -176,22 +177,29 @@ Extract the entire archive into a fresh directory and use the
 signature is independent of OS publisher verification: the Windows build
 does not have an Authenticode signature from this project, and the Mac
 application is ad-hoc signed, not notarized. Your OS may block it.
-Windows and macOS require manual upgrades. Verify the new package, close
-the browser and replace the old package, leaving the profile outside it.
+**Windows and macOS v5 and earlier need one manual upgrade.** Their signed
+archives have external manifests but no built-in updater or release marker.
+Verify the first stable release with this feature, close the browser, and
+use the entire newly extracted folder. Never merge files into a running
+copy, move only the `.app`, or fabricate an update marker. Existing Linux
+installations already support signed updates.
 
-## Linux automatic updates and recovery
+## Automatic updates and recovery
 
-Use Python 3.12+, OpenSSL 3, curl 8.4+ with UnixSockets, `flock`, and a
-filesystem supporting `renameat2(RENAME_EXCHANGE)`. The entire application
+Linux requires Python 3.12+, OpenSSL 3, curl 8.4+ with UnixSockets, `flock`,
+and a filesystem supporting `renameat2(RENAME_EXCHANGE)`. Windows and macOS
+bundle their own updater in the route helper. The entire application
 directory is replaceable. Keep it in a trusted writable parent directory,
 not in a shared writable location. Keep the profile and all personal files
 outside the bundle. Allow space for both a compressed and extracted copy.
 
-* After the browser verifies a Mixnet or Fast route, it runs `update.py check`
-  automatically. It uses only that route's private Unix SOCKS socket, with
-  remote DNS and HTTPS-only redirects. It gets the manifest and signature from
+* After the browser verifies a Mixnet or Fast route, it checks automatically.
+  It uses only that route's private Unix SOCKS socket or Windows named pipe,
+  with remote DNS and HTTPS-only redirects. The native helper checks the
+  proxy process ID on each connection. It gets the platform-specific
+  manifest and signature from
   `https://github.com/CloudWaddie/nym-browser/releases/latest/download/`.
-  A manually installed in-progress Linux build recognizes its previous signed
+  A manually installed in-progress build recognizes its previous signed
   stable version as normal during checks, never as a downgrade to install.
   Once Latest catches up, that exception is removed.
   The exit may observe the destination, timing and traffic volume. Downloads
@@ -203,14 +211,15 @@ outside the bundle. Allow space for both a compressed and extracted copy.
   checks again when it verifies the next route.
 * When a newer signed release is available, the browser notifies you.
   Select **Download** in the notification or **Download update** in **Settings → Nym**
-  to run `update.py stage`. Only this action downloads the archive. It
+  to stage it. Only this action downloads the archive. It
   rechecks signed metadata and stages only a newer release matching the
   signed size and digest. Interrupted `.nym-download` data is removed on
   the next run. Downloads never start or retry without your click.
 * Once an update is ready, checks stop and Settings shows the new release
-  number. Quit and reopen the browser using `./nym-browser` to install it.
-  The browser never restarts itself.
-* The launcher locks the signed bundle for the browser's lifetime and runs
+  number. Select **Restart to install** in the banner or Settings on Windows
+  and macOS, or quit and reopen with the launcher. On Linux, quit and reopen
+  using `./nym-browser`. No download or restart is forced.
+* On Linux, the launcher locks the signed bundle for the browser's lifetime and runs
   `update.py apply` before entering `Browser/`. Updater operations separately
   lock `release.json`. Apply is offline: it rechecks the `.nym-update`
   signature, version, size and digest, extracts files and directories only,
@@ -218,9 +227,29 @@ outside the bundle. Allow space for both a compressed and extracted copy.
   Exit 10 tells the launcher to reopen the new launcher and lock. The old
   bundle and staged files are removed together. A rejected update leaves
   the existing bundle runnable; retry later or verify a fresh installation.
+* Windows and macOS recheck the signature, platform, newer version, size and
+  SHA-256 offline before extracting. The new marker must match the installed
+  key and signed version. The updater does not elevate, change OS security
+  settings, or modify `%LOCALAPPDATA%\NymBrowser` or
+  `~/Library/Application Support/NymBrowser`.
+* On Windows, the small outer `nym-browser.exe` bootstrap stays in place.
+  It waits for the previous launcher to release the installation lock and
+  for the verification helper to exit. Only then does it rename `Browser`
+  to `.nym-backup` and move `.nym-next` into place. It retries busy files,
+  restores the old directory on a failed move or process launch, and recovers
+  an interrupted first rename on next launch. If files remain in use, close
+  other copies and reopen. Keep the original bootstrap with its folder;
+  replacing the bootstrap itself requires a separately verified manual install.
+* On macOS, use a dedicated user-owned writable folder outside App
+  Translocation. The updater checks the extracted app with `codesign --verify
+  --deep --strict`, preserves folder and app quarantine attributes, and
+  requires Gatekeeper assessment for a quarantined replacement. It swaps the
+  complete folder atomically with `renamex_np(RENAME_SWAP)`. If permissions,
+  extra files, the filesystem, or macOS policy prevent the swap, use a fresh
+  verified installation. Do not remove quarantine or disable Gatekeeper.
 
 If needed, with the browser and updater closed, delete only `.nym-download`
-and `.nym-update` inside the application directory to discard a download.
-Do not edit `release.json` or copy it to a development build. Signatures
+and `.nym-update` inside the application directory (`Browser` on Windows)
+to discard a download. Do not edit or copy release markers. Signatures
 protect against substituted releases, not a compromised signing key,
 malicious local software, or a server withholding a newer release.

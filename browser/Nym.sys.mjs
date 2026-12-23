@@ -45,15 +45,13 @@ const bandwidthFailures = new Set([
 ]);
 
 function updaterPath() {
-  if (windows || mac) {
-    return null;
-  }
   try {
-    const root = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent.parent;
+    const bin = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent;
+    const root = windows ? bin : mac ? bin.parent.parent.parent : bin.parent;
     const marker = root.clone();
-    marker.append("release.json");
-    if (marker.exists() && marker.isFile()) {
-      return `${root.path}/update.py`;
+    marker.append(windows || mac ? "nym-release.json" : "release.json");
+    if (marker.exists() && marker.isFile() && !marker.isSymlink()) {
+      return windows || mac ? helper("nym-route") : `${root.path}/update.py`;
     }
   } catch {}
   return null;
@@ -77,7 +75,8 @@ async function discardStderr(pipe) {
 }
 
 const updater = updaterPath();
-const initialUpdate = { status: updater ? "idle" : "unsupported" };
+const installFailed = (windows || mac) && Services.env?.get("NYM_UPDATE_FAILED") === "1";
+const initialUpdate = { status: !updater ? "unsupported" : installFailed ? "install-failed" : "idle" };
 
 function loginFile() {
   const file = Services.dirsvc.get("ProfD", Ci.nsIFile);
@@ -394,11 +393,30 @@ class NymConnection {
     }
   }
 
+  get canRestart() {
+    return (windows || mac) && this.#state.update.status === "staged";
+  }
+
+  restart() {
+    if (!this.canRestart) return;
+    try {
+      const bin = Services.dirsvc.get("XREExeF", Ci.nsIFile).parent;
+      const launcher = windows ? bin.parent : bin;
+      launcher.append(windows ? "nym-browser.exe" : "nym-browser");
+      const process = Cc["@mozilla.org/process/util;1"].createInstance(Ci.nsIProcess);
+      process.init(launcher);
+      process.run(false, ["--nym-restart"], 1);
+      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
+    } catch {
+      Services.prompt.alert(null, "Update ready", "Quit and reopen Nym Browser to install the update.");
+    }
+  }
+
   async update(action) {
     const session = this.#session;
     const { status, version } = this.#state.update;
     const allowed = action === "check"
-      ? ["idle", "current", "available", "error"].includes(status)
+      ? ["idle", "install-failed", "current", "available", "error"].includes(status)
       : action === "stage" && status === "available";
     if (!session?.address || !updater || !allowed) {
       return;
@@ -428,10 +446,15 @@ class NymConnection {
 
   async #runUpdate(session, action) {
     try {
-      const proc = await Subprocess.call({
+      const proc = await Subprocess.call(windows || mac ? {
+        command: updater,
+        arguments: ["update", action, session.address, String(session.proxyPid)],
+        stderr: windows ? "pipe" : "ignore",
+      } : {
         command: "/usr/bin/python3",
         arguments: ["-I", updater, action, session.address],
       });
+      if (windows) discardStderr(proc.stderr);
       if (session !== this.#session) {
         await proc.kill();
         return;
@@ -613,6 +636,7 @@ class NymConnection {
             this.#countries = message.endpoints?.countries;
             this.#route(message.ready);
             session.address = message.ready;
+            session.proxyPid = message.proxy_pid;
             this.#record("connected");
             const change = previousExit ? "exit" : switched ? "mode" : "connect";
             this.#publish("connected", { endpoints: message.endpoints, change });

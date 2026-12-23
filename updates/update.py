@@ -21,6 +21,7 @@ BASE = "https://github.com/CloudWaddie/nym-browser/releases/latest/download/"
 LEGACY_PLATFORM = "linux-x86_64"
 LINUX_PLATFORMS = (LEGACY_PLATFORM, "linux-aarch64")
 RELEASE = "release.json"
+NATIVE_RELEASE = "nym-release.json"
 PREVIOUS = ".nym-previous-stable"
 PENDING = ".nym-update"
 DOWNLOAD = ".nym-download"
@@ -119,12 +120,7 @@ def fetch(proxy, target, limit):
         raise ValueError("Oversized download")
 
 
-def verified_manifest(directory, release, platform=PLATFORM):
-    _, name, sig = asset_names(platform)
-    manifest = directory / name
-    signature = directory / sig
-    if manifest.stat().st_size > 4096 or signature.stat().st_size != 64:
-        raise ValueError("Invalid metadata size")
+def openssl_verify(manifest, signature, key):
     subprocess.run(
         [
             "/usr/bin/openssl",
@@ -141,12 +137,28 @@ def verified_manifest(directory, release, platform=PLATFORM):
             "-sigfile",
             signature,
         ],
-        input=ED25519 + bytes.fromhex(release["key"]),
+        input=ED25519 + key,
         check=True,
         stdout=subprocess.DEVNULL,
         env={},
     )
-    data = json.loads(manifest.read_bytes())
+
+
+def verified_manifest(directory, release, platform=PLATFORM):
+    _, name, sig = asset_names(platform)
+    manifest = directory / name
+    signature = directory / sig
+    if manifest.stat().st_size > 4096 or signature.stat().st_size != 64:
+        raise ValueError("Invalid metadata size")
+    key = bytes.fromhex(release["key"])
+    contents = manifest.read_bytes()
+    if sys.platform in ("win32", "darwin"):
+        from nacl.signing import VerifyKey
+
+        VerifyKey(key).verify(contents, signature.read_bytes())
+    else:
+        openssl_verify(manifest, signature, key)
+    data = json.loads(contents)
     if (
         data["platform"] != platform
         or not valid_version(data["version"])
@@ -221,53 +233,59 @@ def update(root, action, uri=None):
             raise ValueError("Invalid installed release")
         if release.get("platform", LEGACY_PLATFORM) != platform:
             return {"status": "unsupported"}
-        pending = root / PENDING
-        download = root / DOWNLOAD
-        if download.exists():
-            shutil.rmtree(download)
-        if pending.exists():
-            try:
-                data = verified_manifest(pending, release, platform)
-                version = data["version"]
-                if version == release["version"]:
-                    raise ValueError("Release already installed")
-                if action != "apply":
-                    return {"status": "staged", "version": version}
-                install(root, pending, release, data)
-                return {"status": "applied", "version": version}
-            except Exception:
-                shutil.rmtree(pending, ignore_errors=True)
-                raise
-        if action == "apply":
-            return {"status": "current", "version": release["version"]}
-        proxy = proxy_url(uri)
-        archive, manifest, signature = asset_names(platform)
-        download.mkdir(mode=0o700)
+        return run(
+            root, action, release, platform, lambda: proxy_url(uri), fetch, install
+        )
+
+
+def run(root, action, release, platform, route, download_file, apply):
+    pending = root / PENDING
+    download = root / DOWNLOAD
+    if download.exists():
+        shutil.rmtree(download)
+    if pending.exists():
         try:
-            fetch(proxy, download / manifest, 4096)
-            fetch(proxy, download / signature, 64)
-            previous = root / PREVIOUS
-            floor = release
-            if action == "check" and previous.is_file():
-                floor = {**release, "version": int(previous.read_text())}
-            data = verified_manifest(download, floor, platform)
+            data = verified_manifest(pending, release, platform)
             version = data["version"]
-            if version < release["version"]:
-                if version != floor["version"]:
-                    raise ValueError("Unexpected older release")
-                return {"status": "current", "version": release["version"]}
-            previous.unlink(missing_ok=True)
             if version == release["version"]:
-                return {"status": "current", "version": version}
-            if action != "stage":
-                return {"status": "available", "version": version}
-            fetch(proxy, download / archive, data["size"])
-            with (download / archive).open("rb") as stream:
-                verify_archive(stream, data)
-            download.rename(pending)
-            return {"status": "staged", "version": version}
-        finally:
-            shutil.rmtree(download, ignore_errors=True)
+                raise ValueError("Release already installed")
+            if action != "apply":
+                return {"status": "staged", "version": version}
+            apply(root, pending, release, data)
+            return {"status": "applied", "version": version}
+        except Exception:
+            shutil.rmtree(pending, ignore_errors=True)
+            raise
+    if action == "apply":
+        return {"status": "current", "version": release["version"]}
+    proxy = route()
+    archive, manifest, signature = asset_names(platform)
+    download.mkdir(mode=0o700)
+    try:
+        download_file(proxy, download / manifest, 4096)
+        download_file(proxy, download / signature, 64)
+        previous = root / PREVIOUS
+        floor = release
+        if action == "check" and previous.is_file():
+            floor = {**release, "version": int(previous.read_text())}
+        data = verified_manifest(download, floor, platform)
+        version = data["version"]
+        if version < release["version"]:
+            if version != floor["version"]:
+                raise ValueError("Unexpected older release")
+            return {"status": "current", "version": release["version"]}
+        previous.unlink(missing_ok=True)
+        if version == release["version"]:
+            return {"status": "current", "version": version}
+        if action != "stage":
+            return {"status": "available", "version": version}
+        download_file(proxy, download / archive, data["size"])
+        with (download / archive).open("rb") as stream:
+            verify_archive(stream, data)
+        download.rename(pending)
+        return {"status": "staged", "version": version}
+    finally:
+        shutil.rmtree(download, ignore_errors=True)
 
 
 def main(args):

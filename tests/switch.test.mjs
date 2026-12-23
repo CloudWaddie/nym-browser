@@ -7,7 +7,7 @@ const source = await readFile(new URL("../browser/Nym.sys.mjs", import.meta.url)
 const elapsed = await readFile(new URL("../browser/elapsed.js", import.meta.url), "utf8");
 const win = { document: { hasFocus: () => true }, gBrowser: { selectedBrowser: { browsingContext: {} } } };
 
-async function browser({ signed = false, os = "Linux", profile = {}, launchError } = {}) {
+async function browser({ signed = false, nativeRelease = false, os = "Linux", profile = {}, launchError } = {}) {
   const clients = [];
   const addresses = [];
   const prompts = [];
@@ -32,10 +32,13 @@ async function browser({ signed = false, os = "Linux", profile = {}, launchError
     path: "/bundle",
     clone: () => ({
       append(name) { this.name = name; },
-      exists() { return signed && this.name === "release.json"; },
+      exists() { return (signed && this.name === "release.json") || (nativeRelease && this.name === "nym-release.json"); },
       isFile: () => true,
+      isSymlink: () => false,
     }),
   };
+  root.parent = { parent: root };
+  const bin = { path: "/bundle/Browser", parent: root, clone: root.clone };
   const settings = new Map();
   const prefs = {
     clearUserPref(key) { settings.delete(key); },
@@ -74,7 +77,7 @@ async function browser({ signed = false, os = "Linux", profile = {}, launchError
         phrase.value = Array(24).fill("fixture").join(" ");
         return true;
       } },
-      dirsvc: { get: key => key === "ProfD" ? login : ({ parent: { path: "/bundle/Browser", parent: root } }) },
+      dirsvc: { get: key => key === "ProfD" ? login : ({ parent: bin }) },
       obs: { addObserver(callback, key) { observers[key] = callback; }, notifyObservers() {} },
     },
   });
@@ -100,7 +103,7 @@ async function browser({ signed = false, os = "Linux", profile = {}, launchError
             kill: async () => {},
           };
         }
-        if (args[1] === "/bundle/update.py") {
+        if (args[1] === "/bundle/update.py" || args[0] === "update") {
           const update = {
             command, args,
             stdout: { readString: () => new Promise(resolve => {
@@ -490,6 +493,56 @@ async function updateSettings({ controller, context }) {
     status: () => settings.nymUpdateStatus.getControlConfig({}).l10nId,
   };
 }
+
+test("signed native updates use only the verified helper endpoint and restart via the launcher", async () => {
+  for (const [os, endpoint, launcher] of [
+    ["WINNT", "\\\\.\\pipe\\nym-" + "a".repeat(32), "nym-browser.exe"],
+    ["Darwin", "file:///tmp/nym-session/socks", "nym-browser"],
+  ]) {
+    const app = await browser({ os, nativeRelease: true });
+    const { controller, clients, updates, timers, context } = app;
+    const { action, status } = await updateSettings(app);
+    const pending = controller.connect("fast", win);
+    await tick();
+    const client = clients[0];
+    await login(client);
+    await controller.update("check");
+    assert.equal(updates.length, 0);
+    client.send({ ready: endpoint, proxy_pid: 123 });
+    await tick();
+    assert.equal(updates[0].command, client.command);
+    assert.deepEqual([...updates[0].args], ["update", "check", endpoint, "123"]);
+    updates[0].finish({ status: "current", version: 6 });
+    await tick();
+    assert.equal(status(), "nym-update-current");
+    assert.equal([...timers.values()][0], 21600000);
+    action.onUserClick();
+    await tick();
+    updates[1].finish({ status: "available", version: 7 });
+    await tick();
+    action.onUserClick();
+    await tick();
+    assert.deepEqual([...updates[2].args], ["update", "stage", endpoint, "123"]);
+    updates[2].finish({ status: "staged", version: 7 });
+    await tick();
+    controller.disconnect();
+    assert.equal(status(), "nym-update-staged");
+    assert.equal(action.visible(), true);
+    assert.equal(action.getControlConfig({}).l10nId, "nym-restart");
+    const calls = [];
+    const bin = context.Services.dirsvc.get("XREExeF").parent;
+    (os === "WINNT" ? bin.parent : bin).append = name => calls.push(name);
+    context.Cc["@mozilla.org/process/util;1"] = { createInstance: () => ({
+      init() {}, run(block, args) { calls.push(block, ...args); },
+    }) };
+    context.Ci.nsIAppStartup = { eAttemptQuit: 2 };
+    context.Services.startup = { quit: mode => calls.push(mode) };
+    action.onUserClick();
+    assert.deepEqual(calls, [launcher, false, "--nym-restart", 2]);
+    client.send({ error: "unavailable" });
+    await pending;
+  }
+});
 
 test("the app menu offers a signed update once and stages only on Download", async () => {
   const app = await browser({ signed: true });

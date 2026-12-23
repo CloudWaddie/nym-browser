@@ -60,6 +60,10 @@ def freeze_route(app, proxy, work):
             "--console",
             "--collect-data",
             "certifi",
+            "--hidden-import",
+            "_cffi_backend",
+            "--paths",
+            ROOT,
             "--name",
             "nym-route",
             "--distpath",
@@ -155,7 +159,9 @@ def install(bundle, app, proxy, name, icons):
         (app / "mullvadbrowser.real").rename(app / "nym-bin")
         network = app / "network"
         shutil.copytree(
-            ROOT / "network", network, ignore=shutil.ignore_patterns("__pycache__")
+            ROOT / "network",
+            network,
+            ignore=shutil.ignore_patterns("__pycache__", "update_fetch.py"),
         )
         shutil.copy(proxy, network)
         for source in (ROOT / "updates/update.py", ROOT / "nym-browser"):

@@ -156,14 +156,16 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "nymUpdateAction",
   deps: ["nymStatus"],
-  visible: () => state.phase === "connected" && !["staged", "staging", "unsupported"].includes(state.update.status),
+  visible: () => Nym.canRestart || (state.phase === "connected" && !["staged", "staging", "unsupported"].includes(state.update.status)),
   disabled: () => state.update.status === "checking",
   getControlConfig(config) {
-    config.l10nId = state.update.status === "available" ? "nym-stage" : "nym-check";
+    config.l10nId = Nym.canRestart ? "nym-restart" :
+      state.update.status === "available" ? "nym-stage" : "nym-check";
     return config;
   },
   onUserClick() {
-    Nym.update(state.update.status === "available" ? "stage" : "check");
+    if (Nym.canRestart) Nym.restart();
+    else Nym.update(state.update.status === "available" ? "stage" : "check");
   },
 });
 

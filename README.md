@@ -265,10 +265,12 @@ comparison using the commits in [upstream.json](upstream.json).
 * [Build and release Nym Browser](.github/workflows/release.yml) runs manually
   from Actions. It produces an unsigned build by default. See the
   [release setup](docs/updates.md#github-actions) before enabling publication.
-* [Signed Linux releases](docs/updates.md) check for updates through a verified
-  Nym route. Click **Download** in the browser notification to install the
-  verified update at the next launch. Dismiss it to keep browsing.
-  Windows and macOS users must verify and install new packages manually.
+* [Signed releases](docs/updates.md) check for updates through a verified Nym
+  route. Click **Download** in the browser notification, then **Restart to
+  install** on Windows or macOS, or quit and reopen via the launcher on Linux.
+  Dismiss the notification to keep browsing. **Windows and macOS v5 and
+  earlier need one manual upgrade** to a release with the new updater. Keep
+  the entire extracted folder together, including the files beside the Mac app.
   Local builds are unsigned: update the checkout and rebuild instead.
 
 The [native test workflow](.github/workflows/verify.yml) checks the packaged
