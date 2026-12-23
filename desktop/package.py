@@ -60,6 +60,8 @@ def freeze_route(app, proxy, work):
             "--console",
             "--collect-data",
             "certifi",
+            "--hidden-import",
+            "_cffi_backend",
             "--paths",
             ROOT,
             "--name",
